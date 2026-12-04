@@ -6,7 +6,8 @@ import swagger from "@fastify/swagger";
 import swaggerUI from "@fastify/swagger-ui";
 
 import { getConfig } from "../config/index.js";
-import { authMiddleware, authJobHostMiddleware } from "./middleware/index.js";
+import { getUserLoginMessage } from "../config/userLoginMessage.js";
+import { createAuthMiddleware, authJobHostMiddleware } from "./middleware/index.js";
 import { nosanaLogo } from "./ui/index.js";
 import { CollectionsNames } from "../definitions/collection.js";
 import {
@@ -171,7 +172,7 @@ export async function startDeploymentManagerApi(db: Db, mode: AppMode, metricsHa
 
   // Protected routes
   server.register(async (scoped) => {
-    scoped.addHook("onRequest", authMiddleware);
+    scoped.addHook("onRequest", createAuthMiddleware(getUserLoginMessage()));
     setupDeploymentsRoutes(scoped);
     setupVaultRoutes(scoped);
   });

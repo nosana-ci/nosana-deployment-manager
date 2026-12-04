@@ -23,6 +23,9 @@ x-dm-env: &dm-env
   # The missed-webhook scenario wants it short (e.g. 10000).
   RESERVATION_RENEW_MS: "${RESERVATION_RENEW_MS:-840000}"
   DEPLOYMENT_MANAGER_PORT: "${DEPLOYMENT_MANAGER_PORT:-3000}"
+  # The message users sign to log in to the API: the one the clients sign. No
+  # default on purpose: export it before `docker compose up`.
+  USER_LOGIN_MESSAGE: "${USER_LOGIN_MESSAGE:?set USER_LOGIN_MESSAGE to the message clients sign to log in}"
   # No value: pass through from the host only when set. `"${SOLANA_NETWORK}"`
   # would pass an empty string when unset, which defeats the `??` fallbacks in
   # src/config/defaultConfig.ts and leaves the kit without an RPC URL.

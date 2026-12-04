@@ -1,11 +1,11 @@
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 
 import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import fastify, { type FastifyInstance } from "fastify";
 import { createNosanaAuthorization, validateHeaders } from "@nosana/kit";
 import { getAddressDecoder, type Address } from "@solana/addresses";
 
-import { authMiddleware } from "./authMiddleware.js";
+import { createAuthMiddleware } from "./authMiddleware.js";
 
 vi.mock("../../../kit/index.js", () => ({
   getKit: () => ({ authorization: { validateHeaders } }),
@@ -24,17 +24,17 @@ function createTestWallet(): TestWallet {
   };
 }
 
-const SIGNED_MESSAGE = "NosanaApiAuthentication";
+const LOGIN_MESSAGE = "Test login";
 const PROTECTED_URL = "/deployments";
 
-describe("authMiddleware", () => {
+describe("createAuthMiddleware", () => {
   let server: FastifyInstance;
   const user = createTestWallet();
 
   beforeAll(async () => {
     server = fastify({ logger: false });
     await server.register(async (scoped) => {
-      scoped.addHook("onRequest", authMiddleware);
+      scoped.addHook("onRequest", createAuthMiddleware(LOGIN_MESSAGE));
       scoped.get(PROTECTED_URL, async () => "reached");
     });
     await server.ready();
@@ -47,15 +47,21 @@ describe("authMiddleware", () => {
   const request = (headers: Record<string, string>) =>
     server.inject({ method: "GET", url: PROTECTED_URL, headers });
 
-  it("admits the user's signature", async () => {
-    const response = await request({ "x-user-id": user.address, authorization: await user.sign(SIGNED_MESSAGE) });
+  it("admits the user's signature over the login message", async () => {
+    const response = await request({ "x-user-id": user.address, authorization: await user.sign(LOGIN_MESSAGE) });
     expect(response.statusCode).toBe(200);
+  });
+
+  it("refuses the user's signature over another message, such as a job address", async () => {
+    const job = getAddressDecoder().decode(randomBytes(32));
+    const response = await request({ "x-user-id": user.address, authorization: await user.sign(job) });
+    expect(response.statusCode).toBe(401);
   });
 
   it("refuses another wallet's signature", async () => {
     const response = await request({
       "x-user-id": user.address,
-      authorization: await createTestWallet().sign(SIGNED_MESSAGE),
+      authorization: await createTestWallet().sign(LOGIN_MESSAGE),
     });
     expect(response.statusCode).toBe(401);
   });
@@ -66,7 +72,7 @@ describe("authMiddleware", () => {
   });
 
   it("refuses an x-user-id that is not an address", async () => {
-    const response = await request({ "x-user-id": "nobody", authorization: await user.sign(SIGNED_MESSAGE) });
+    const response = await request({ "x-user-id": "nobody", authorization: await user.sign(LOGIN_MESSAGE) });
     expect(response.statusCode).toBe(401);
   });
 

@@ -83,6 +83,7 @@ The service uses environment variables defined in `compose.yaml`. Key variables:
 - `TASKS_BATCH_SIZE`: Number of tasks to process in batch (default: `10`)
 - `CONFIDENTIAL_BY_DEFAULT`: Whether deployments are confidential by default (default: `true`)
 - `DEPLOYMENT_MANAGER_PORT`: Internal port (default: `3000`, mapped to `3001` externally)
+- `USER_LOGIN_MESSAGE`: The message users sign to log in to the API, the one the clients sign (required, no default)
 - `DOCDB_HOST`: MongoDB hostname (default: `host.docker.internal`)
 - `DOCDB_PORT`: MongoDB port (default: `27017`)
 - `DOCDB_USERNAME`: MongoDB username (optional)

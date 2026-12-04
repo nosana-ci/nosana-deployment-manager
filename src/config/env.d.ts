@@ -2,6 +2,8 @@ declare namespace NodeJS {
   interface ProcessEnv {
     BACKEND_URL?: string;
     TASKS_BATCH_SIZE?: string;
+    /** The message users sign to log in to the API; required by the api mode. */
+    USER_LOGIN_MESSAGE?: string;
     NETWORK?: "mainnet" | "devnet";
     SOLANA_NETWORK?: string;
     NOS_ADDRESS?: string;

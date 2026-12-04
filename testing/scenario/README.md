@@ -53,6 +53,7 @@ NETWORK=localnet \
 SOLANA_NETWORK=http://host.docker.internal:8899 \
 SOLANA_WS_NETWORK=ws://host.docker.internal:8900 \
 VAULT_KEY=change_me \
+USER_LOGIN_MESSAGE=<the message @nosana/kit signs, its NOSANA_API_AUTH_MESSAGE> \
 docker compose up -d --wait
 
 # 3. the /api-prefix proxy (background; the host-manager mock starts with the run)

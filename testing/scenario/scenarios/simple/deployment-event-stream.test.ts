@@ -23,7 +23,7 @@ type DeploymentStream = {
 
 const openStream = async (deploymentId: string): Promise<DeploymentStream> => {
   const controller = new AbortController();
-  const authorization = await deployerClient.authorization.generate("NosanaApiAuthentication");
+  const authorization = await deployerClient.authorization.generate("Sign in to the Nosana API. Only sign this on nosana.com or in your own Nosana tools.");
   const response = await fetch(`${process.env.BACKEND_URL}/api/deployments/${deploymentId}/stream`, {
     headers: {
       authorization,

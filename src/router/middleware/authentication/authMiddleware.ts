@@ -1,28 +1,24 @@
-import { address } from "@solana/addresses";
+import { address, isAddress } from "@solana/addresses";
 
 import type { RouteHandler } from "fastify";
 
-import type { HeadersSchema } from "../../schema/index.schema.js";
-import { getKit } from "../../../kit/index.js";
+import { isSignedBy } from "./isSignedBy.js";
 
+import type { HeadersSchema } from "../../schema/index.schema.js";
+
+/** Admits a request signed by the wallet in `x-user-id`. */
 export const authMiddleware: RouteHandler<{
   Headers: HeadersSchema;
 }> = async (req, res) => {
   const userId = req.headers["x-user-id"];
   const authToken = req.headers["authorization"];
 
-  if (typeof userId !== "string" || typeof authToken !== "string") {
+  if (typeof userId !== "string" || typeof authToken !== "string" || !isAddress(userId)) {
     res.status(401).send("Unauthorized, missing or invalid headers");
     return;
   }
 
-  const kit = getKit();
-
-  if (
-    !kit.authorization.validateHeaders(req.headers, address(userId), {
-      expiry: 300,
-    })
-  ) {
+  if (!isSignedBy(req.headers, address(userId))) {
     res.status(401).send("Unauthorized");
     return;
   }

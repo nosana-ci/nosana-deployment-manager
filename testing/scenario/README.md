@@ -12,7 +12,7 @@ against devnet instead.
 ## Topology
 
 ```
-vitest (host) ──HTTP /api/deployments/*──▶ proxy :3002 ──/deployments/*──▶ DM api :3001
+vitest (host) ──HTTP /deployments/*──▶ DM api :3001
    │                                                                          │
    ├──/__mock/* (queue, plan, calls)──▶ host-manager mock :3006 ◀──/reservations/requests──┤
    │                                         └──authed webhook──▶ /webhooks/reservations──┤
@@ -22,8 +22,10 @@ vitest (host) ──HTTP /api/deployments/*──▶ proxy :3002 ──/deployme
                             DM workers (docker) assign/stop/extend jobs
 ```
 
-- The kit calls `${BACKEND_URL}/api/deployments/...`; the DM serves `/deployments/...`.
-  `apiPrefixProxy.ts` strips the `/api` prefix (mirrors the prod ingress).
+- The kit (wallet auth) and the raw API client (`utils/createApiClient.ts`) call
+  the DM directly at `BACKEND_URL` (default `http://localhost:3001`). The harness
+  uses one kit, the version `@nosana/scenario` is pinned to, so every request
+  signs the same login message: the DM's `USER_LOGIN_MESSAGE` must be it.
 - The DM runs in Docker, so it reaches the host validator via
   `host.docker.internal` (`SOLANA_NETWORK` / `SOLANA_WS_NETWORK`).
 - Every LIST requests nodes from host-manager and assigns the jobs to them, so a
@@ -56,16 +58,13 @@ VAULT_KEY=change_me \
 USER_LOGIN_MESSAGE=<the message @nosana/kit signs, its NOSANA_API_AUTH_MESSAGE> \
 docker compose up -d --wait
 
-# 3. the /api-prefix proxy (background; the host-manager mock starts with the run)
-npm run scenario:proxy &
-
-# 4. the scenarios (localnet is the default network)
-BACKEND_URL=http://localhost:3002 npm run test:scenarios            # all
-BACKEND_URL=http://localhost:3002 npm run test:scenarios -- simple  # one scenario
-BACKEND_URL=http://localhost:3002 npm run test:scenarios -- simple-extend basic-flow
+# 3. the scenarios (localnet is the default network; the host-manager mock starts with the run)
+npm run test:scenarios            # all
+npm run test:scenarios -- simple  # one scenario
+npm run test:scenarios -- simple-extend basic-flow
 # the reservation flows retry after the DM cooldown and missed-webhook waits for a renewal;
 # run the DM with RETRY_COOLDOWN_BASE_MS=2000 RESERVATION_RENEW_MS=10000 for a fast pass
-BACKEND_URL=http://localhost:3002 npm run test:scenarios -- reservations
+npm run test:scenarios -- reservations
 
 # teardown
 docker compose down -v

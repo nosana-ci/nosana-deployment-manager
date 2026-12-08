@@ -19,7 +19,7 @@ import { apiClient } from '../../setup.js';
 const PLACEHOLDER_NODE = '11111111111111111111111111111111';
 
 const getJobDetail = async (deployment: string, job: string) => {
-  const { data, response } = await apiClient.GET('/api/deployments/{deployment}/jobs/{job}', {
+  const { data, response } = await apiClient.GET('/deployments/{deployment}/jobs/{job}', {
     params: { path: { deployment, job } },
   });
   expect(response.status).toBe(200);
@@ -65,8 +65,8 @@ createFlow('Job Detail Lifecycle', (step) => {
   });
 
   step('job detail agrees with the jobs list', async () => {
-    const { data } = await apiClient.GET('/api/deployments/{deployment}/jobs', {
-      params: { path: { deployment: deployment.get().id } },
+    const { data } = await apiClient.GET('/deployments/{deployment}/jobs', {
+      params: { path: { deployment: deployment.get().id }, query: {} },
     });
     const listed = data!.jobs.find((job) => job.job === firstJob.get())!;
     const detail = await getJobDetail(deployment.get().id, firstJob.get());

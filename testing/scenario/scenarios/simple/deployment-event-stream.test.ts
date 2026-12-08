@@ -24,7 +24,7 @@ type DeploymentStream = {
 const openStream = async (deploymentId: string): Promise<DeploymentStream> => {
   const controller = new AbortController();
   const authorization = await deployerClient.authorization.generate("Sign in to the Nosana API. Only sign this on nosana.com or in your own Nosana tools.");
-  const response = await fetch(`${process.env.BACKEND_URL}/api/deployments/${deploymentId}/stream`, {
+  const response = await fetch(`${process.env.BACKEND_URL}/deployments/${deploymentId}/stream`, {
     headers: {
       authorization,
       "x-user-id": deployerClient.wallet!.address.toString(),
@@ -94,7 +94,7 @@ createFlow("Deployment Event Stream", (step) => {
 
   step("rejects an unauthenticated stream", async () => {
     const response = await fetch(
-      `${process.env.BACKEND_URL}/api/deployments/${deployment.get().id}/stream`,
+      `${process.env.BACKEND_URL}/deployments/${deployment.get().id}/stream`,
     );
     expect(response.status).toBe(401);
   });

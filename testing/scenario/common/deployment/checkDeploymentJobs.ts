@@ -1,7 +1,6 @@
 import { expect } from 'vitest';
 import type { Deployment, DeploymentJobItem } from '@nosana/api';
 
-import { deployerClient } from '../../setup.js';
 import { State } from '../../utils/index.js';
 
 export function checkDeploymentJobs(

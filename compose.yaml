@@ -48,6 +48,15 @@ x-deployment-manager: &deployment-manager
     - "host.docker.internal:host-gateway"
   networks:
     - deployments_network
+  # Both roles answer /health once they serve, so `docker compose up --wait`
+  # returns only when the API takes requests.
+  healthcheck:
+    test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+    interval: 10s
+    timeout: 5s
+    start_period: 120s
+    start_interval: 1s
+    retries: 3
   develop:
     watch:
       - action: sync+restart
@@ -66,6 +75,9 @@ services:
       - deploymentsdbdata:/data/db
     networks:
       - deployments_network
+    # Published on every interface: the replica set advertises itself as
+    # host.docker.internal:27017, so the DM containers reach it through the
+    # Docker host gateway, not localhost.
     ports:
       - "27017:27017"
     command: ["--replSet", "rs0", "--bind_ip_all", "--port", "27017"]
@@ -84,8 +96,11 @@ services:
       deployments_db:
         condition: service_healthy
     entrypoint: ["/sbin/tini", "--", "node", "app"]
+    # Host-only ports (here and below): nothing outside this machine needs
+    # them, and a port bound only to localhost cannot clash with another
+    # process holding the same port on a different address.
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
       - ME_CONFIG_MONGODB_SERVER=deployments_db
       - ME_CONFIG_MONGODB_PORT=27017
@@ -107,7 +122,7 @@ services:
       <<: *dm-env
       APP_MODE: api
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
 
   # Worker role: the task consumer. Scaled to 2 replicas to exercise the
   # multi-consumer claim/lease path (atomic claim + per-deployment lock) under a
@@ -134,7 +149,7 @@ services:
     # ephemeral host port per replica so each worker's /health, /stats and
     # /metrics are reachable (find them with `docker compose port`).
     ports:
-      - "3000"
+      - "127.0.0.1::3000"
 
 volumes:
   deploymentsdbdata:

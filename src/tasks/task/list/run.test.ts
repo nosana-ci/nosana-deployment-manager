@@ -1041,7 +1041,7 @@ describe("runListTask API-key path", () => {
 describe("runListTask queue listing (deployment with a market)", () => {
   it("lists straight into the deployment's market: no request, no node, no funds check", async () => {
     reconcileFresh({ confirmed: 2, errored: 0, aborted: false, retry: false });
-    const task = makeTask({ target_count: 2, ipfs_definition_hash: "QmFrozen", replicas: 2, market: "m", requirements: { gpu: "RTX 4090" } });
+    const task = makeTask({ target_count: 2, ipfs_definition_hash: "QmFrozen", replicas: 2, market: "m", requirements: null });
 
     const result = await runListTask(db, task, signal());
 
@@ -1072,19 +1072,19 @@ describe("runListTask queue listing (deployment with a market)", () => {
     expect(result).toEqual({ outcome: "COMPLETED", successCount: 3 });
   });
 
-  it("a deployment with no market still reserves: only host-manager can pick its market", async () => {
-    requestReservation.mockResolvedValue(fulfilled([{ nodeAddress: "n1", market: "m-cheapest" }]));
+  it.each([
+    { reason: "no market: only host-manager can pick it", market: null, requirements: { name: "RTX 4090" } },
+    { reason: "a market with requirements: its queue would ignore them", market: "m", requirements: { name: "RTX 4090" } },
+  ])("reserves for $reason", async ({ market, requirements }) => {
+    requestReservation.mockResolvedValue(fulfilled([{ nodeAddress: "n1", market: market ?? "m-cheapest" }]));
     reconcileFresh({ confirmed: 1, errored: 0, aborted: false, retry: false });
-    const task = makeTask({ target_count: 1, ipfs_definition_hash: "Qm", replicas: 1, market: null, requirements: { gpu: "RTX 4090" } });
-
-    const result = await runListTask(db, task, signal());
-
+    const task = makeTask({ target_count: 1, ipfs_definition_hash: "Qm", replicas: 1, market, requirements });
+    await expect(runListTask(db, task, signal())).resolves.toMatchObject({ outcome: "COMPLETED" });
     expect(requestReservation).toHaveBeenCalledExactlyOnceWith(
-      { key: task._id.toHexString(), requirements: { gpu: "RTX 4090" }, count: 1, ttlSeconds: 900 },
+      { key: task._id.toHexString(), ...(market && { market }), requirements, count: 1, ttlSeconds: 900 },
       expect.any(AbortSignal)
     );
-    expect(spawnedNodes()).toEqual([[{ node: "n1", market: "m-cheapest" }]]);
-    expect(result.outcome).toBe("COMPLETED");
+    expect(spawnedNodes()).toEqual([[{ node: "n1", market: market ?? "m-cheapest" }]]);
   });
 
   it("a handled error retries with the cooldown, as any LIST", async () => {

@@ -1,12 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import http from "node:http";
-import fastify, { type FastifyInstance } from "fastify";
+import fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import cors from "@fastify/cors";
 
 import { streamDeploymentEventsHandler } from "./streamDeploymentEvents.js";
 import { createDeploymentWatchers, type DeploymentStreamEvent } from "../../../../stream/deploymentWatchers.js";
+import { DeploymentStatus, type DeploymentDocument } from "../../../../../types/index.js";
 
-const DEPLOYMENT = { id: "9X4SgG88q7La2UAxioNJKD9EfYEMtYpnuLHvzUvEGDEB", status: "STARTING", replicas: 1, active_revision: 1, endpoints: [] };
+/** The fields the stream reads. */
+const DEPLOYMENT: Pick<DeploymentDocument, "id" | "status" | "replicas" | "active_revision" | "endpoints"> = {
+  id: "9X4SgG88q7La2UAxioNJKD9EfYEMtYpnuLHvzUvEGDEB",
+  status: DeploymentStatus.STARTING,
+  replicas: 1,
+  active_revision: 1,
+  endpoints: [],
+};
 const ORIGIN = "https://dashboard.example";
 
 /** A step the test releases by hand, standing in for a DB round-trip. */
@@ -43,7 +51,8 @@ describe("streamDeploymentEventsHandler over a real socket", () => {
     server = fastify({ logger: false });
     await server.register(cors, { origin: true });
     server.decorateReply("locals", {
-      getter: () => ({ deployment: DEPLOYMENT, db, deploymentWatchers: watchers }),
+      // Only what the stream reads: the deployment's fields above, jobs and tasks.
+      getter: () => ({ deployment: DEPLOYMENT, db, deploymentWatchers: watchers }) as unknown as FastifyReply["locals"],
     });
     server.addHook("preClose", async () => watchers.closeAll());
     server.get(

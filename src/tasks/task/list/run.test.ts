@@ -3,6 +3,10 @@ import { ObjectId, type Db } from "mongodb";
 
 import { DeploymentStrategy } from "../../../types/index.js";
 import type { OutstandingTasksDocument, TaskReservation, TaskReservationRequest, TxRecord } from "../../../types/index.js";
+import type { OrchestrateResult } from "../../execution/orchestrate/types.js";
+import type * as Wanted from "../../queue/wanted/index.js";
+import type * as ListEvents from "./events/index.js";
+import type * as DefinitionHash from "./resolveDefinitionHash.js";
 
 const order: string[] = [];
 const reconcileUnits = vi.fn();
@@ -10,7 +14,7 @@ type Write = (...a: unknown[]) => Promise<{ acknowledged: boolean }>;
 const tasksUpdateOne = vi.fn<Write>(async () => ({ acknowledged: true }));
 const deploymentsUpdateOne = vi.fn<Write>(async () => ({ acknowledged: true }));
 const eventsInsertOne = vi.fn<Write>(async () => ({ acknowledged: true }));
-const onListExit = vi.fn(async () => {});
+const onListExit = vi.fn<typeof ListEvents.onListExit>(async () => {});
 const onListConfirmed = vi.fn();
 const requestReservation = vi.fn();
 const scheduleTask = vi.fn();
@@ -53,17 +57,17 @@ vi.mock("../../../client/hostManager/index.js", async (importOriginal) => ({
 vi.mock("../../scheduleTask.js", () => ({
   scheduleTask: (...a: unknown[]) => scheduleTask(...a),
 }));
-const checkTaskWanted = vi.fn(async () => true);
+const checkTaskWanted = vi.fn<typeof Wanted.checkTaskWanted>(async () => true);
 vi.mock("../../queue/wanted/index.js", () => ({
-  checkTaskWanted: (...a: unknown[]) => checkTaskWanted(...a),
+  checkTaskWanted: (...a: Parameters<typeof checkTaskWanted>) => checkTaskWanted(...a),
 }));
 const checkListFunds = vi.fn();
 vi.mock("./funds.js", () => ({
   checkListFunds: (...a: unknown[]) => checkListFunds(...a),
 }));
-const resolveListDefinitionHash = vi.fn(() => "QmDefinition");
+const resolveListDefinitionHash = vi.fn<typeof DefinitionHash.resolveListDefinitionHash>(() => "QmDefinition");
 vi.mock("./resolveDefinitionHash.js", () => ({
-  resolveListDefinitionHash: (...a: unknown[]) => resolveListDefinitionHash(...a),
+  resolveListDefinitionHash: (...a: Parameters<typeof resolveListDefinitionHash>) => resolveListDefinitionHash(...a),
 }));
 const onListError = vi.fn(
   (
@@ -77,7 +81,7 @@ vi.mock("./events/index.js", () => ({
   onListConfirmed: (...a: unknown[]) => onListConfirmed(...a),
   // Mirror the real handler's relevant behaviour: flag the run as retryable.
   onListError: (...a: Parameters<typeof onListError>) => onListError(...a),
-  onListExit: (...a: unknown[]) => onListExit(...a),
+  onListExit: (...a: Parameters<typeof onListExit>) => onListExit(...a),
 }));
 
 import { HostManagerError } from "../../../client/hostManager/index.js";
@@ -132,7 +136,7 @@ function makeTask(over: {
 }
 
 /** A reconcile with nothing to resume: ask the factory for `target` fresh units. */
-function reconcileFresh(result = { confirmed: 0, errored: 0, aborted: false, retry: false }) {
+function reconcileFresh(result: OrchestrateResult = { confirmed: 0, errored: 0, aborted: false, retry: false }) {
   reconcileUnits.mockImplementation(
     async ({ makeWorker, target }: { makeWorker: (count: number, startUnit: number) => unknown; target: number }) => {
       await makeWorker(target, 0);

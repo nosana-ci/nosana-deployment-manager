@@ -3,6 +3,7 @@ import { ObjectId } from "mongodb";
 
 import { initStats } from "../../../stats/index.js";
 import { TaskStatus, TaskType, TaskRunResult } from "../../../types/index.js";
+import type * as Lock from "../lock/index.js";
 
 const claimTasks = vi.fn();
 const enrichClaimedTasks = vi.fn();
@@ -10,7 +11,7 @@ const runListTask = vi.fn();
 const runStopTask = vi.fn();
 const runExtendTask = vi.fn();
 const acquireDeploymentLock = vi.fn();
-const releaseDeploymentLock = vi.fn(async () => {});
+const releaseDeploymentLock = vi.fn<typeof Lock.releaseDeploymentLock>(async () => {});
 
 vi.mock("../claim/index.js", () => ({
   claimTasks: (...args: unknown[]) => claimTasks(...args),
@@ -29,7 +30,7 @@ vi.mock("../wanted/index.js", async (importOriginal) => ({
 vi.mock("../lock/index.js", () => ({
   getDeploymentLocks: () => ({}),
   acquireDeploymentLock: (...a: unknown[]) => acquireDeploymentLock(...a),
-  releaseDeploymentLock: (...a: unknown[]) => releaseDeploymentLock(...a),
+  releaseDeploymentLock: (...a: Parameters<typeof releaseDeploymentLock>) => releaseDeploymentLock(...a),
 }));
 vi.mock("../../../repositories/index.js", () => ({
   getRepository: (name: string) => ({

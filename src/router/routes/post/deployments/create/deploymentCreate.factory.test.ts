@@ -4,7 +4,7 @@ import type { JobDefinition } from "@nosana/kit";
 import type { DeploymentCreateBody } from "../../../../schema/post/index.schema.js";
 
 const cachedHash = vi.hoisted(() => ({ value: "QmConfidential" }));
-const pin = vi.fn(async () => "QmPinned");
+const pin = vi.fn<(definition: object) => Promise<string>>(async () => "QmPinned");
 vi.mock("../../../../../kit/index.js", () => ({ getKit: () => ({ ipfs: { pin } }) }));
 vi.mock("../../../../../config/index.js", () => ({
   setConfig: (_key: string, value: string) => { cachedHash.value = value; },

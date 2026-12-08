@@ -9,12 +9,12 @@ vi.mock('../../../repositories/index.js', () => ({
   EventsRepository: { create: vi.fn() },
   JobsRepository: { findAll: vi.fn(), count: vi.fn() },
   TasksRepository: { delete: vi.fn(), findOne: vi.fn(), collection: { updateOne: vi.fn() } },
-  withTransaction: vi.fn(async (fn: (session: unknown) => Promise<unknown>) => fn({ __fakeSession: true })),
+  withTransaction: vi.fn(async (fn: (session: ClientSession) => Promise<unknown>) => fn({ __fakeSession: true } as unknown as ClientSession)),
 }));
 
 import { infiniteJobStateCompletedOrStopUpdate } from '../jobStateCompletedOrStopUpdate.js';
 import { DeploymentStrategy, DeploymentStatus, JobState, TaskType, JobsDocumentFields, JobsDocument, EventType } from '../../../types/index.js';
-import type { Db } from 'mongodb';
+import { ObjectId, type ClientSession, type Db, type WithId } from 'mongodb';
 
 import { scheduleTask } from '../../../tasks/scheduleTask.js';
 import { DeploymentsRepository, EventsRepository, JobsRepository, TasksRepository, withTransaction } from '../../../repositories/index.js';
@@ -48,7 +48,8 @@ describe('infiniteJobStateCompletedOrStopUpdate', () => {
   const mockedTasksUpdateOne = vi.mocked(TasksRepository.collection.updateOne);
   const mockedTasksFindOne = vi.mocked(TasksRepository.findOne);
 
-  const mockJobDocument: JobsDocument = {
+  const mockJobDocument: WithId<JobsDocument> = {
+    _id: new ObjectId(),
     job: 'job-123',
     market: 'market-123',
     node: 'node-123',
@@ -86,7 +87,7 @@ describe('infiniteJobStateCompletedOrStopUpdate', () => {
 
     // Re-wire withTransaction after clearAllMocks
     mockedWithTransaction.mockImplementation(
-      async (fn: (session: unknown) => Promise<unknown>) => fn({ __fakeSession: true }) as Promise<never>,
+      async (fn: (session: ClientSession) => Promise<unknown>) => fn({ __fakeSession: true } as unknown as ClientSession) as Promise<never>,
     );
 
     // Default: no recent rapid jobs (fail-safe won't trigger)
@@ -417,11 +418,12 @@ describe('infiniteJobStateCompletedOrStopUpdate', () => {
     // Finished jobs shaped like production docs: `updated_at` frozen at
     // `created_at` (the finisher paths historically never bumped it), so only
     // the on-chain time_start/time_end stamps carry the real run time.
-    function makeFinishedJob(minutesAgo: number, runtimeMs: number): JobsDocument {
+    function makeFinishedJob(minutesAgo: number, runtimeMs: number): WithId<JobsDocument> {
       const createdAt = new Date(mockNow.getTime() - minutesAgo * 60_000);
       const timeStart = Math.floor(createdAt.getTime() / 1000);
       return {
         ...mockJobDocument,
+        _id: new ObjectId(),
         state: JobState.COMPLETED,
         time_start: timeStart,
         time_end: timeStart + runtimeMs / 1000,

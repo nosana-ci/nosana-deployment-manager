@@ -13,7 +13,7 @@ vi.mock("../../../repositories/index.js", () => ({
 import { checkTaskWanted, isListInFlight, isTaskWanted } from "./wanted.js";
 
 const ALL_STATUSES = Object.values(DeploymentStatus);
-const RUNNING = [DeploymentStatus.STARTING, DeploymentStatus.RUNNING, DeploymentStatus.INSUFFICIENT_FUNDS];
+const RUNNING: DeploymentStatus[] = [DeploymentStatus.STARTING, DeploymentStatus.RUNNING, DeploymentStatus.INSUFFICIENT_FUNDS];
 const NOT_RUNNING = ALL_STATUSES.filter((status) => !RUNNING.includes(status));
 
 const deployment = (status: DeploymentStatus, active_revision = 2) => ({ status, active_revision });

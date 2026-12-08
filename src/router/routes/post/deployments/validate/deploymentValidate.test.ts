@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import fastify from "fastify";
+import fastify, { type InjectOptions } from "fastify";
 import swagger from "@fastify/swagger";
 
 import { addSchemas } from "../../../../schema/index.schema.js";
@@ -25,7 +25,7 @@ const jobDefinition = {
   ops: [{ type: "container/run", id: "server", args: { image: "docker.io/ollama/ollama" } }],
 };
 
-const validate = async (payload: unknown) =>
+const validate = async (payload: InjectOptions["payload"]) =>
   (await app()).inject({ method: "POST", url: "/deployments/validate", payload: payload as object });
 
 describe("POST /deployments/validate", () => {
@@ -50,9 +50,9 @@ describe("POST /deployments/validate", () => {
 
   it("is published for MCP as a read-only tool", async () => {
     const server = await app();
-    const operation = (server.swagger() as { paths: Record<string, Record<string, Record<string, unknown>>> })
-      .paths["/deployments/validate"]!.post!;
-    expect(operation["x-mcp-read-only"]).toBe(true);
-    expect(operation.tags).toContain("mcp");
+    // A record: the OpenAPI types leave out `x-` extension fields.
+    const operation: Record<string, unknown> | undefined = server.swagger().paths?.["/deployments/validate"]?.post;
+    expect(operation?.["x-mcp-read-only"]).toBe(true);
+    expect(operation?.tags).toContain("mcp");
   });
 });

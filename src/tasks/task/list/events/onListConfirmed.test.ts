@@ -13,8 +13,12 @@ const task = {
 } as unknown as OutstandingTasksDocument;
 
 function fakes(upsertedCount: number) {
-  const updateOne = vi.fn(async () => ({ acknowledged: true, upsertedCount, matchedCount: 1 }));
-  const insertOne = vi.fn(async () => ({ acknowledged: true }));
+  const updateOne = vi.fn<(filter: object, update: object, options?: object) => Promise<object>>(async () => ({
+    acknowledged: true,
+    upsertedCount,
+    matchedCount: 1,
+  }));
+  const insertOne = vi.fn<(event: object) => Promise<object>>(async () => ({ acknowledged: true }));
   return {
     jobs: { updateOne } as unknown as JobsCollection,
     events: { insertOne } as unknown as EventsCollection,

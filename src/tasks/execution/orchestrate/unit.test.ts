@@ -2,7 +2,8 @@ import { describe, it, expect, vi } from "vitest";
 import { Collection, ObjectId } from "mongodb";
 
 import { UnitOutcome } from "../transactions/index.js";
-import { UnitContext, applyOutcome, markRecord, tally } from "./unit.js";
+import { applyOutcome, markRecord, tally } from "./unit.js";
+import type { UnitContext } from "./types.js";
 import { TaskDocument } from "../../../types/index.js";
 
 function fakeCtx() {

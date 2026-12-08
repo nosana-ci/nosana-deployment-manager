@@ -66,7 +66,7 @@ const harness = ({
     toArray,
     tasksFind,
     tasksSort,
-    open: () => streamDeploymentEventsHandler(req as never, res as never),
+    open: () => streamDeploymentEventsHandler.call({} as never, req as never, res as never),
   };
 };
 

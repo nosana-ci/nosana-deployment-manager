@@ -5,6 +5,7 @@ import type { WithId } from "mongodb";
 import { addSchemas } from "../../../../../schema/index.schema.js";
 import { GetDeploymentHeaderSchema } from "../../../../../schema/get/deployments/[id]/getDeploymentHeader.schema.js";
 import { deploymentGetHeaderHandler } from "./index.js";
+import { decorateReplyLocals } from "../../../../../testing/decorateReplyLocals.js";
 
 import type { DeploymentDocument } from "../../../../../../types/index.js";
 
@@ -48,16 +49,7 @@ async function buildServer(): Promise<FastifyInstance> {
   addSchemas(server);
 
   const vaults = { findOne: vi.fn(async () => ({ vault: VAULT, owner: OWNER, vault_key: VAULT_KEY })) };
-  server.decorateReply("locals", {
-    getter() {
-      if (!this._locals) this._locals = { db: { vaults } };
-      return this._locals;
-    },
-    setter(value) {
-      if (!this._locals) this._locals = { db: { vaults } };
-      Object.assign(this._locals, value);
-    },
-  });
+  decorateReplyLocals(server, { vaults });
 
   server.get(
     "/deployments/:deployment/header",

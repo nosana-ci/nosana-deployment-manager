@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import fastify, { type FastifyInstance, type RouteHandler } from "fastify";
+import fastify, { type FastifyInstance, type InjectOptions, type RouteHandler } from "fastify";
+import type { WithId } from "mongodb";
 
 const pin = vi.fn(async () => "QmDuplicate");
 vi.mock("../../../../../kit/index.js", () => ({ getKit: () => ({ ipfs: { pin } }) }));
@@ -18,6 +19,7 @@ import { addSchemas } from "../../../../schema/index.schema.js";
 import { defaultEmptyBodyMiddleware } from "../../../../middleware/defaultEmptyBody.js";
 import { DeploymentDuplicateSchema } from "../../../../schema/post/deployments/[id]/deploymentDuplicate.schema.js";
 import { deploymentDuplicateHandler } from "./deploymentDuplicate.js";
+import { decorateReplyLocals } from "../../../../testing/decorateReplyLocals.js";
 
 import type { DeploymentDocument } from "../../../../../types/index.js";
 
@@ -52,7 +54,7 @@ const source = {
   confidential: false,
   created_at: new Date("2025-01-01T00:00:00Z"),
   updated_at: new Date("2025-01-02T00:00:00Z"),
-} as unknown as DeploymentDocument;
+} as unknown as WithId<DeploymentDocument>;
 
 const setDeployment: RouteHandler<{ Params: { deployment: string } }> = async (_req, res) => {
   res.locals.deployment = source;
@@ -67,16 +69,7 @@ async function buildServer(): Promise<FastifyInstance> {
   const server = fastify({ logger: false, ajv: { customOptions: { coerceTypes: false } } });
   addSchemas(server);
 
-  server.decorateReply("locals", {
-    getter() {
-      if (!this._locals) this._locals = { db };
-      return this._locals;
-    },
-    setter(value) {
-      if (!this._locals) this._locals = { db };
-      Object.assign(this._locals, value);
-    },
-  });
+  decorateReplyLocals(server, db);
 
   server.post(
     "/deployments/:deployment/duplicate",
@@ -107,7 +100,7 @@ describe("POST /deployments/:deployment/duplicate", () => {
     await server.close();
   });
 
-  const duplicate = (payload?: unknown) =>
+  const duplicate = (payload?: InjectOptions["payload"]) =>
     server.inject({
       method: "POST",
       url: `/deployments/${SOURCE}/duplicate`,

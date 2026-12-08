@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Db } from "mongodb";
 
+import type * as ScheduleTask from "../../scheduleTask.js";
+
 const deploymentsFindAll = vi.fn();
-const deploymentsUpdateMany = vi.fn(async () => ({}));
-const tasksDelete = vi.fn(async () => ({}));
-const scheduleTask = vi.fn(async () => true);
+const deploymentsUpdateMany = vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({}));
+const tasksDelete = vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({}));
+const scheduleTask = vi.fn<typeof ScheduleTask.scheduleTask>(async () => true);
 
 vi.mock("../../../repositories/index.js", () => ({
   getRepository: (name: string) =>
@@ -16,7 +18,7 @@ vi.mock("../../../repositories/index.js", () => ({
       : { delete: (...a: unknown[]) => tasksDelete(...a) },
 }));
 vi.mock("../../scheduleTask.js", () => ({
-  scheduleTask: (...a: unknown[]) => scheduleTask(...a),
+  scheduleTask: (...a: Parameters<typeof scheduleTask>) => scheduleTask(...a),
 }));
 
 import { archiveBannedOwner } from "./archiveBannedOwner.js";

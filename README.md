@@ -255,6 +255,15 @@ npm run test:coverage
 
 This will generate a coverage report showing which parts of your code are covered by tests. Coverage reports are generated in multiple formats (text, JSON, HTML) and can be found in the `coverage` directory.
 
+### Type-check and lint the tests
+
+```bash
+npm run typecheck
+npm run eslint
+```
+
+`typecheck` checks the source together with `test/` and the localnet scenarios in `testing/`, which the build does not compile. CI runs both.
+
 ## Database
 
 MongoDB is configured with:

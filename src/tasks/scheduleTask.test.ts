@@ -76,7 +76,7 @@ describe("scheduleTask", () => {
   });
 
   it("idempotent: a LIST is keyed on its run too, so one from before a restart never absorbs a new need", async () => {
-    await scheduleTask(db, TaskType.LIST, "dep-1", DeploymentStatus.RUNNING, new Date(0), { limit: 2, idempotent: true });
+    await scheduleTask(db, TaskType.LIST, "dep-1", DeploymentStatus.RUNNING, new Date(0), { limit: 2, reason: "refill", idempotent: true });
 
     expect(updateOne).toHaveBeenCalledWith(
       expect.objectContaining({ task: TaskType.LIST, limit: 2, active_revision: 7, run: 3 }),
@@ -117,7 +117,7 @@ describe("scheduleTask", () => {
   });
 
   it("idempotent: a task without a job only matches one without a job (a full STOP never dedups against a targeted one)", async () => {
-    await scheduleTask(db, TaskType.STOP, "dep-1", DeploymentStatus.STOPPING, new Date(0), { idempotent: true });
+    await scheduleTask(db, TaskType.STOP, "dep-1", DeploymentStatus.STOPPING, new Date(0), { reason: "stop", idempotent: true });
 
     expect(updateOne).toHaveBeenCalledWith(
       expect.objectContaining({ job: { $exists: false }, limit: { $exists: false }, active_revision: { $exists: false } }),
@@ -131,6 +131,7 @@ describe("scheduleTask", () => {
 
     const created = await scheduleTask(db, TaskType.STOP, "dep-1", DeploymentStatus.RUNNING, new Date(0), {
       active_revision: 3,
+      reason: "revision",
       idempotent: true,
     });
 
@@ -203,6 +204,7 @@ describe("scheduleTask", () => {
     updateOne.mockResolvedValueOnce({ upsertedCount: 0 });
 
     await scheduleTask(db, TaskType.LIST, "dep-1", DeploymentStatus.STARTING, new Date(0), {
+      reason: "refill",
       idempotent: true,
     });
 

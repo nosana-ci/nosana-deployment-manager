@@ -5,7 +5,7 @@ import { matchFilter } from "./helpers/matchFilter.js";
 import { CollectionsNames } from "../../definitions/collection.js";
 
 import { Collections } from "../../types/index.js";
-import { AddListener, DeleteCallback, DeleteEvent, EventCallback, Filters, InsertEvent, UpdateEvent, WatchedFields } from "./types.js";
+import { AddListener, DeleteCallback, DeleteEvent, EventCallback, InsertEvent, UpdateEvent, UpdateOptions } from "./types.js";
 
 export type CollectionListener<T extends Document> = ReturnType<
   typeof createCollectionListener<T>
@@ -42,7 +42,7 @@ export function createCollectionListener<T extends Document>(
   const collection: Collection<T> = db.collection(key);
   const insertCallbacks: Array<EventCallback<T>> = [];
   const updateCallbacks: Array<{
-    options?: { fields?: WatchedFields<T>; filters?: Filters<T> };
+    options: UpdateOptions<T>;
     callback: EventCallback<T>;
   }> = [];
   const deleteCallbacks: Array<DeleteCallback<T>> = [];
@@ -114,12 +114,12 @@ export function createCollectionListener<T extends Document>(
               const updatedFields = event.updateDescription.updatedFields;
               if (!updatedFields) return;
 
-              if (options?.fields && !matchFields(updatedFields, options.fields)) {
+              if (options.fields && !matchFields(updatedFields, options.fields)) {
                 return;
               }
 
               if (
-                options?.filters &&
+                options.filters &&
                 (!event.fullDocument || !matchFilter(event.fullDocument, options.filters))
               ) {
                 return;

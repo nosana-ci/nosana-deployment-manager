@@ -34,7 +34,9 @@ export type InsertEvent<T> = [typeof OnEvent.INSERT, EventCallback<T>];
  */
 export type WatchedFields<T> = Extract<keyof T, string>[];
 
-export type UpdateEvent<T> = [typeof OnEvent.UPDATE, EventCallback<T>, { fields?: WatchedFields<T>; filters?: Filters<T> }];
+/** Which updates reach a listener: `{}` passes every update that changed something. */
+export type UpdateOptions<T> = { fields?: WatchedFields<T>; filters?: Filters<T> };
+export type UpdateEvent<T> = [typeof OnEvent.UPDATE, EventCallback<T>, UpdateOptions<T>];
 /** A delete carries no document, only its key. */
 export type DeleteCallback<T> = (documentKey: { _id: InferIdType<T> }, db: Db) => void;
 export type DeleteEvent<T> = [typeof OnEvent.DELETE, DeleteCallback<T>];

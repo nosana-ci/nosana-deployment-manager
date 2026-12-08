@@ -8,7 +8,7 @@ export type JobDefinitionHandlerSuccess = JobDefinition;
 export type JobDefinitionHandlerError = ErrorSchema;
 
 export const JobDefinitionHandlerSchema: FastifySchema = {
-  description: "Returns the job definition for a job.",
+  description: "Returns the definition a confidential job runs: its deployment's active revision, with the deployment's SSH keys.",
   tags: ["Deployments Jobs", "mcp"],
   headers: {
     $ref: "HostHeaders",

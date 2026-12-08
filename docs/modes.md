@@ -49,7 +49,7 @@ Started:
 - Mongo `deployments` change-stream listener (`src/listeners/deployments/index.ts`).
 - Mongo `jobs` change-stream listener (`src/listeners/jobs/index.ts`).
 - Solana account monitor (`src/listeners/accounts/index.ts`, via `kit.jobs.monitor()`).
-- Task scheduler + `worker_threads` pool (`src/tasks/index.ts`): polls the `tasks` collection every 5 s, dispatches LIST/EXTEND/STOP work into worker threads, with a 120 s per-task timeout.
+- Task scheduler + `worker_threads` pool (`src/tasks/index.ts`): polls the `tasks` collection every 5 s, dispatches LIST/EXTEND/STOP/UPDATE work into worker threads, with a 120 s per-task timeout.
 - Confidential job-definition IPFS pin (`src/index.ts` + `src/definitions/confidential.jobdefinition.ts`) — the resulting CID is set into the in-process config; spawned workers read it from there.
 - Tiny health server (`src/health/server.ts`) on `DEPLOYMENT_MANAGER_PORT`, exposing:
   - `GET /health` — Kubernetes liveness probe.

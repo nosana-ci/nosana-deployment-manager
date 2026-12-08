@@ -8,7 +8,7 @@ import { scheduleTask } from "../../scheduleTask.js";
 import { checkTaskWanted } from "../../queue/wanted/index.js";
 import { retryCooldownMs } from "../../utils/cooldown.js";
 import { onListConfirmed, onListError, onListExit } from "./events/index.js";
-import { resolveListDefinitionHash } from "./resolveDefinitionHash.js";
+import { freezeListPlan } from "./freezeListPlan.js";
 import { reserveListNodes, type ReserveOutcome } from "./reserve.js";
 import {
   RetrySignal,
@@ -22,7 +22,6 @@ import {
 import {
   DeploymentCollection,
   DeploymentStatus,
-  DeploymentStrategy,
   EventsCollection,
   OutstandingTasksDocument,
   ReservedNode,
@@ -31,29 +30,17 @@ import {
   WorkerData,
 } from "../../../types/index.js";
 
-/**
- * How many jobs this LIST task should ultimately create (fixed on attempt 1).
- * Each cron firing of a SCHEDULED deployment posts a full set; otherwise the
- * task brings its own revision up to `replicas`. Another revision's jobs do not
- * count: a revision swap's STOP is retiring them.
- */
-function computeListTarget(task: OutstandingTasksDocument): number {
-  if (task.limit != null) return task.limit;
-  const { replicas, strategy, active_revision } = task.deployment;
-  if (strategy === DeploymentStrategy.SCHEDULED) return replicas;
-  const revision = task.active_revision ?? active_revision;
-  return Math.max(0, replicas - task.jobs.filter((job) => job.revision === revision).length);
-}
-
 export async function runListTask(
   db: Db,
-  task: OutstandingTasksDocument,
+  claimed: OutstandingTasksDocument,
   signal: AbortSignal
 ): Promise<TaskRunResult> {
   const tasks = getRepository("tasks").collection;
   const jobs = getRepository("jobs").collection;
   const events = getRepository("events").collection;
   const deployments = getRepository("deployments").collection;
+
+  const task = await freezeListPlan(tasks, claimed);
 
   let retrySignal: RetrySignal | undefined;
   const setRetrySignal = (signal: RetrySignal) => {
@@ -74,30 +61,13 @@ export async function runListTask(
   // into that market's queue: no host-manager request, no node, no hold.
   const listIntoQueue = task.deployment.market !== null && task.deployment.requirements === null;
 
-  // Target and definition hash are frozen together on the first attempt so a
-  // reclaim tops up the same plan instead of re-deriving it: the target would
-  // shrink as this task's own jobs appear, and the hash — which embeds the
-  // deployment's SSH keys when set — must stay identical for the API batch
-  // path's idempotency key. A throw here (nothing is signed yet) propagates to
-  // the consumer's catch-all, which abandons the task for reclaim.
-  let target = task.target_count;
-  let ipfsDefinitionHash = task.ipfs_definition_hash;
-  if (target == null || ipfsDefinitionHash == null) {
-    target ??= computeListTarget(task);
-    ipfsDefinitionHash ??= resolveListDefinitionHash(task);
-    await tasks.updateOne(
-      { _id: task._id },
-      { $set: { target_count: target, ipfs_definition_hash: ipfsDefinitionHash } }
-    );
-  }
-
   const spawnWorker = (nodes: ReservedNode[], startUnit: number) =>
     new VaultWorker<WorkerData>("../tasks/task/list/worker.js", {
       workerData: {
         task,
         taskId: task._id.toHexString(),
         vault: task.deployment.vault.vault_key,
-        ipfs_definition_hash: ipfsDefinitionHash,
+        ipfs_definition_hash: task.ipfs_definition_hash,
         count: nodes.length,
         startUnit,
         nodes,
@@ -105,17 +75,17 @@ export async function runListTask(
     });
 
   // Queue listing: no nodes; the worker lists `count` jobs into the deployment's
-  // market from `startUnit`, and the API path sends the whole frozen `target`.
+  // market from `startUnit`, and the API path sends the whole frozen `target_count`.
   const spawnListWorker = (count: number, startUnit: number) =>
     new VaultWorker<WorkerData>("../tasks/task/list/worker.js", {
       workerData: {
         task,
         taskId: task._id.toHexString(),
         vault: task.deployment.vault.vault_key,
-        ipfs_definition_hash: ipfsDefinitionHash,
+        ipfs_definition_hash: task.ipfs_definition_hash,
         count,
         startUnit,
-        target,
+        target: task.target_count,
       },
     });
 
@@ -164,7 +134,7 @@ export async function runListTask(
     tasks,
     taskId: task._id,
     existing: task.transactions ?? [],
-    target,
+    target: task.target_count,
     signal,
     handlers,
     makeWorker: reserveAndSpawn,
@@ -210,7 +180,7 @@ export async function runListTask(
   // Nodes held but no job landed (a tx that never confirmed, e.g. an unfunded
   // vault behind an RPC that skips preflight) backs off too: handing off at once
   // would release the hold and re-reserve the same queue-head node, starving it.
-  const missing = target - result.confirmed;
+  const missing = task.target_count - result.confirmed;
   if (missing > 0 && (reserved?.kind === "handoff" || reserved?.kind === "reserved")) {
     const backoff = reserved.kind === "handoff" ? reserved.backoff : result.confirmed === 0;
     await handOffShortfall(db, events, task, missing, backoff);
@@ -243,9 +213,8 @@ async function failListDeployment(
 }
 
 /**
- * Hand what this LIST still misses to a new LIST task, carrying what scopes the
- * work: the job an INFINITE rotation replaces (so it shares that job's fate)
- * and the revision (so it is dropped once a swap supersedes it). Created once per task
+ * Hand what this LIST still misses to a new LIST task, carrying the job an
+ * INFINITE rotation replaces (so it shares that job's fate). Created once per task
  * (`handoff_of`), however often this one is reclaimed, and after the retry
  * cooldown when this task got no node or no job at all, so a chain of lapsed or
  * expired requests, or of held nodes that never got their job, cannot spin.
@@ -261,7 +230,6 @@ async function handOffShortfall(
   const created = await scheduleTask(db, TaskType.LIST, task.deploymentId, task.deployment.status, due, {
     limit: missing,
     job: task.job,
-    active_revision: task.active_revision,
     handoff_of: task._id,
   });
   if (!created) return;

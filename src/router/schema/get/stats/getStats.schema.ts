@@ -8,6 +8,7 @@ export const StatsHandlerSuccess = Type.Object({
     listed: Type.Number({ description: "Total number of listing jobs processed." }),
     extended: Type.Number({ description: "Total number of extension jobs processed." }),
     stopped: Type.Number({ description: "Total number of stopping jobs processed." }),
+    updated: Type.Number({ description: "Total number of running jobs updated to a new revision in place." }),
   }),
   tasks: Type.Object({
     in_progress: Type.Number({ description: "Number of tasks currently in progress." }),

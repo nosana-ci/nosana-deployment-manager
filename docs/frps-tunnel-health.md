@@ -135,9 +135,9 @@ Two things it must not disturb, both guarded:
   break the rapid-completion fail-safe.
 - **A revision rebuilds `endpoints` wholesale**, so they start offline. That is
   left to converge rather than carried across: the new revision's ops may differ,
-  and a revision change always schedules a STOP for the old revision and a LIST
-  for the new, so the job state changes that follow put reachability back to the
-  truth.
+  and a revision change restarts every job's ops on the new definition (a running
+  job's node swaps it in place, a job not yet started is relisted or fetches it),
+  so the tunnels that register afterwards put reachability back to the truth.
 
 Status is per `opId`, so several ports exposed by one op always report together.
 That is a node-side property, not an FRPS one: `deployment_endpoint` is derived as

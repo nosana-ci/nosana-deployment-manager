@@ -3,6 +3,7 @@ import { Db } from "mongodb";
 import { runListTask } from "../../task/list/run.js";
 import { runStopTask } from "../../task/stop/run.js";
 import { runExtendTask } from "../../task/extend/run.js";
+import { runUpdateTask } from "../../task/update/run.js";
 import { OutstandingTasksDocument, TaskRunResult, TaskType } from "../../../types/index.js";
 
 /**
@@ -22,6 +23,8 @@ export function runTask(
       return runStopTask(db, task, signal);
     case TaskType.EXTEND:
       return runExtendTask(db, task, signal);
+    case TaskType.UPDATE:
+      return runUpdateTask(db, task, signal);
     default:
       return Promise.resolve({ outcome: "COMPLETED", successCount: 0 });
   }

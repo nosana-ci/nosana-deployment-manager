@@ -14,6 +14,8 @@ const job = (
     deployment: 'deployment-123',
     revision,
     state,
+    // A node sets the start time when it takes the job.
+    time_start: state === JobState.QUEUED ? 0 : 1_700_000_000,
     updated_at: new Date(updatedAtMs),
     created_at: new Date(updatedAtMs),
   } as unknown as JobsDocument);
@@ -74,10 +76,10 @@ describe('selectJobsToStop', () => {
       expect(ids(result)).toEqual(['unreachable']);
     });
 
-    it('stops the targeted job even when it is on the active revision', () => {
+    it('stops the targeted job even when a revision change would not delist it', () => {
       const jobs = [job('target', JobState.RUNNING, 100, 2)];
 
-      const result = selectJobsToStop(jobs, { job: 'target', activeRevision: 2 });
+      const result = selectJobsToStop(jobs, { job: 'target', revisionChange: { confidential: false, active_revision: 2 } });
 
       expect(ids(result)).toEqual(['target']);
     });
@@ -91,16 +93,24 @@ describe('selectJobsToStop', () => {
     });
   });
 
-  it('excludes jobs on the active revision', () => {
+  it('a revision change selects only the never-started jobs of older revisions: running ones are updated in place', () => {
     const jobs = [
       job('old-queued', JobState.QUEUED, 1000, 1),
       job('active', JobState.QUEUED, 1000, 2),
       job('old-running', JobState.RUNNING, 1000, 1),
     ];
 
-    const result = selectJobsToStop(jobs, { activeRevision: 2 });
+    const result = selectJobsToStop(jobs, { revisionChange: { confidential: false, active_revision: 2 } });
 
-    expect(ids(result)).toEqual(['old-queued', 'old-running']);
+    expect(ids(result)).toEqual(['old-queued']);
+  });
+
+  it('a revision change of a confidential deployment selects nothing: its queued jobs fetch the new definition', () => {
+    const jobs = [job('old-queued', JobState.QUEUED, 1000, 1)];
+
+    const result = selectJobsToStop(jobs, { revisionChange: { confidential: true, active_revision: 2 } });
+
+    expect(result).toEqual([]);
   });
 
   it('without a limit returns all jobs, queued-first then oldest', () => {

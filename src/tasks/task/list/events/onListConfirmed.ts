@@ -8,9 +8,9 @@ import {
   JobState,
   JobsCollection,
   EventsCollection,
-  OutstandingTasksDocument,
   ReservedNode,
 } from "../../../../types/index.js";
+import type { PlannedListTask } from "../freezeListPlan.js";
 
 /**
  * Records a confirmed LIST unit. The job write is an idempotent `upsert` keyed
@@ -27,7 +27,7 @@ import {
 export async function onListConfirmed(
   jobs: JobsCollection,
   events: EventsCollection,
-  task: OutstandingTasksDocument,
+  task: PlannedListTask,
   signature: string,
   job: string,
   reserved?: ReservedNode
@@ -43,7 +43,7 @@ export async function onListConfirmed(
         state: JobState.QUEUED,
         deployment: task.deploymentId,
         // The revision this task lists, whose definition the job runs.
-        revision: task.active_revision ?? task.deployment.active_revision,
+        revision: task.active_revision,
         time_start: 0,
         created_at: new Date(),
       },

@@ -20,36 +20,31 @@ const deployment = (status: DeploymentStatus, active_revision = 2) => ({ status,
 
 describe("isTaskWanted", () => {
   describe("LIST", () => {
-    it.each(RUNNING)("is wanted for its active revision while %s", (status) => {
-      expect(isTaskWanted({ task: TaskType.LIST, active_revision: 2 }, deployment(status), true)).toBe(true);
+    it.each(RUNNING)("is wanted while %s", (status) => {
+      expect(isTaskWanted({ task: TaskType.LIST }, deployment(status), true)).toBe(true);
     });
 
-    it.each(NOT_RUNNING)("is not wanted while %s, whatever the revision", (status) => {
-      expect(isTaskWanted({ task: TaskType.LIST, active_revision: 2 }, deployment(status), true)).toBe(false);
+    it.each(NOT_RUNNING)("is not wanted while %s", (status) => {
+      expect(isTaskWanted({ task: TaskType.LIST }, deployment(status), true)).toBe(false);
     });
 
-    it.each(RUNNING)("is not wanted once its revision is superseded, even while %s", (status) => {
-      expect(isTaskWanted({ task: TaskType.LIST, active_revision: 1 }, deployment(status), true)).toBe(false);
-      expect(isTaskWanted({ task: TaskType.LIST, active_revision: 3 }, deployment(status), true)).toBe(false);
-    });
-
-    it("counts a LIST queued before revisions were frozen on tasks as the active revision", () => {
-      expect(isTaskWanted({ task: TaskType.LIST }, deployment(DeploymentStatus.RUNNING), true)).toBe(true);
+    it.each(RUNNING)("stays wanted while %s after a revision change: it lists the revision it fixed", (status) => {
+      expect(isTaskWanted({ task: TaskType.LIST, active_revision: 1 }, deployment(status), true)).toBe(true);
     });
 
     it("is wanted in the run it was scheduled in", () => {
       const running = { ...deployment(DeploymentStatus.RUNNING), run: 4 };
-      expect(isTaskWanted({ task: TaskType.LIST, active_revision: 2, run: 4 }, running, true)).toBe(true);
+      expect(isTaskWanted({ task: TaskType.LIST, run: 4 }, running, true)).toBe(true);
     });
 
     it("is never wanted again after a stop and restart: an older run cannot top back up", () => {
       const restarted = { ...deployment(DeploymentStatus.RUNNING), run: 5 };
-      expect(isTaskWanted({ task: TaskType.LIST, active_revision: 2, run: 4 }, restarted, true)).toBe(false);
+      expect(isTaskWanted({ task: TaskType.LIST, run: 4 }, restarted, true)).toBe(false);
     });
 
     it("counts a run missing on either side (from before runs were counted) as the current run", () => {
-      expect(isTaskWanted({ task: TaskType.LIST, active_revision: 2 }, { ...deployment(DeploymentStatus.RUNNING), run: 5 }, true)).toBe(true);
-      expect(isTaskWanted({ task: TaskType.LIST, active_revision: 2, run: 4 }, deployment(DeploymentStatus.RUNNING), true)).toBe(true);
+      expect(isTaskWanted({ task: TaskType.LIST }, { ...deployment(DeploymentStatus.RUNNING), run: 5 }, true)).toBe(true);
+      expect(isTaskWanted({ task: TaskType.LIST, run: 4 }, deployment(DeploymentStatus.RUNNING), true)).toBe(true);
     });
   });
 
@@ -71,6 +66,16 @@ describe("isTaskWanted", () => {
     });
   });
 
+  describe("UPDATE", () => {
+    it.each(RUNNING)("is wanted while %s", (status) => {
+      expect(isTaskWanted({ task: TaskType.UPDATE }, deployment(status), false)).toBe(true);
+    });
+
+    it.each(NOT_RUNNING)("is not wanted while %s", (status) => {
+      expect(isTaskWanted({ task: TaskType.UPDATE }, deployment(status), false)).toBe(false);
+    });
+  });
+
   describe("STOP", () => {
     it.each(ALL_STATUSES)("a stop without a revision (full, targeted, trimming) is always wanted: %s", (status) => {
       expect(isTaskWanted({ task: TaskType.STOP }, deployment(status), false)).toBe(true);
@@ -84,8 +89,12 @@ describe("isTaskWanted", () => {
       expect(isTaskWanted({ task: TaskType.STOP, run: 4 }, { ...deployment(DeploymentStatus.STOPPING), run: 5 }, false)).toBe(true);
     });
 
-    it.each(ALL_STATUSES)("a superseded revision stop is not: %s", (status) => {
+    it.each(ALL_STATUSES)("a revision stop superseded before it fixed its targets is not: %s", (status) => {
       expect(isTaskWanted({ task: TaskType.STOP, active_revision: 1 }, deployment(status), false)).toBe(false);
+    });
+
+    it.each(ALL_STATUSES)("a superseded revision stop that fixed its targets still stops them, as it relisted them: %s", (status) => {
+      expect(isTaskWanted({ task: TaskType.STOP, active_revision: 1, stop_targets: ["job-1"] }, deployment(status), false)).toBe(true);
     });
   });
 });

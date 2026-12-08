@@ -17,6 +17,7 @@ import {
 import { DeploymentsRepository, EventsRepository, JobsRepository, TasksRepository, withTransaction } from "../../repositories/index.js";
 import { allJobsRapid } from "./utils/allJobsRapid.js";
 import { isTaskWanted } from "../../tasks/queue/wanted/index.js";
+import { isDelistedOnRevisionChange } from "../../tasks/utils/isDelistedOnRevisionChange.js";
 import { getConfig } from "../../config/index.js";
 /**
  * Listener triggered when an infinite deployment job completes or stops.
@@ -37,9 +38,9 @@ import { getConfig } from "../../config/index.js";
  * when the clock starts and `disarmStartupDeadline` clears it the moment the
  * tunnel comes up, so it survives to here only on a job that never came online.
  *
- * Only a job of the active revision is replaced. One of an older revision ends
- * because a revision swap retires it: the swap's own LIST lists the new set, so
- * it is neither refilled nor a startup failure.
+ * A job a revision change delists (see `isDelistedOnRevisionChange`) is not
+ * replaced here: the change's STOP relists it, so it is neither refilled nor a
+ * startup failure. Any other job is, whatever revision it ran.
  *
  * The ending job's slot is refilled by the job's own rotation LIST when one is
  * still wanted (see `infiniteJobRunningUpdate`): made due now, its reservation
@@ -51,7 +52,7 @@ import { getConfig } from "../../config/index.js";
 export const infiniteJobStateCompletedOrStopUpdate: StrategyListener<JobsDocument> =
   [
     OnEvent.UPDATE,
-    async ({ deployment: jobDeployment, job, revision, startup_deadline }, db) => {
+    async ({ deployment: jobDeployment, job, revision, time_start, startup_deadline }, db) => {
       const {
         rapid_completion_job_count,
         rapid_completion_threshold_minutes,
@@ -59,7 +60,7 @@ export const infiniteJobStateCompletedOrStopUpdate: StrategyListener<JobsDocumen
       } = getConfig();
       const deployment = await findDeployment(db, jobDeployment);
       if (!deployment || !isActiveInfiniteDeployment(deployment)) return;
-      if (revision !== deployment.active_revision) return;
+      if (isDelistedOnRevisionChange({ revision, time_start }, deployment)) return;
 
       // This job's rotation LIST. Withdrawn only while pending, so one already
       // running is never pulled from under its consumer.
@@ -161,7 +162,6 @@ export const infiniteJobStateCompletedOrStopUpdate: StrategyListener<JobsDocumen
       // --- Refill the slot if under-provisioned ---
       const runningJobsCount = await JobsRepository.count({
         deployment: jobDeployment,
-        revision: deployment.active_revision,
         state: { $in: [JobState.QUEUED, JobState.RUNNING] },
       });
 

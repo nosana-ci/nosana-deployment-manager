@@ -5,10 +5,7 @@ import { DeploymentStatus, TaskStatus, TaskType } from "../types/index.js";
 import type { TaskDocument, TaskReason } from "../types/index.js";
 
 type ScheduleTaskOptions = {
-  /**
-   * The revision the task acts for (see `TaskDocument.active_revision`). A LIST
-   * without one takes the deployment's active revision now.
-   */
+  /** The revision a revision change's STOP delists for (see `TaskDocument.active_revision`). */
   active_revision?: number;
   limit?: number;
   job?: string;
@@ -64,16 +61,13 @@ export async function scheduleTask(
   const tasks = getRepository("tasks").collection;
   const deployments = getRepository("deployments").collection;
 
-  // A LIST lists one revision in one run of the deployment, both frozen here:
-  // refills, rotations, starts and rescales list whatever revision is active
-  // when they are scheduled, and are dropped if a swap or a restart supersedes
-  // it before they run.
-  const current =
+  // A LIST lists in one run of the deployment, frozen here: one from before a
+  // stop and restart is dropped. Its revision is not: it lists the revision
+  // active when it first runs (see `TaskDocument.active_revision`).
+  const run =
     task === TaskType.LIST
-      ? await deployments.findOne({ id: deploymentId }, { projection: { active_revision: 1, run: 1 } })
-      : null;
-  const revision = active_revision ?? current?.active_revision;
-  const run = current?.run;
+      ? (await deployments.findOne({ id: deploymentId }, { projection: { run: 1 } }))?.run
+      : undefined;
 
   // Unset fields are left out rather than stored as null, so the idempotent
   // match below can tell "no job" (or reason, limit, revision, run) from any.
@@ -82,7 +76,7 @@ export async function scheduleTask(
     due_at,
     deploymentId,
     tx: undefined,
-    ...(revision !== undefined && { active_revision: revision }),
+    ...(active_revision !== undefined && { active_revision }),
     ...(run !== undefined && { run }),
     ...(reason !== undefined && { reason }),
     ...(limit !== undefined && { limit }),
@@ -112,7 +106,7 @@ export async function scheduleTask(
             reason: reason ?? { $exists: false },
             job: job ?? { $exists: false },
             limit: limit ?? { $exists: false },
-            active_revision: revision ?? { $exists: false },
+            active_revision: active_revision ?? { $exists: false },
             run: run ?? { $exists: false },
             extend_seconds: { $exists: false },
           },

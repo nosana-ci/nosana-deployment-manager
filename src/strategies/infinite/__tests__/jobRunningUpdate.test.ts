@@ -202,14 +202,13 @@ describe('infiniteJobRunningUpdate', () => {
         );
       });
 
-      it('should count only QUEUED and RUNNING jobs', async () => {
+      it('should count only QUEUED and RUNNING jobs, of every revision', async () => {
         mockCountDocuments.mockResolvedValue(4);
 
         await handler(mockJobDocument, mockDb);
 
         expect(mockCountDocuments).toHaveBeenCalledWith({
           deployment: testJobDeployment,
-          revision: 1,
           state: {
             $in: [JobState.QUEUED, JobState.RUNNING],
           },
@@ -218,7 +217,7 @@ describe('infiniteJobRunningUpdate', () => {
     });
 
     describe('rotation', () => {
-      it("lists the job's own revision, keyed on the job so a second RUNNING write queues nothing new", async () => {
+      it("is keyed on the job so a second RUNNING write queues nothing new, and fixes no revision: it lists the one active when it runs", async () => {
         mockCountDocuments.mockResolvedValue(3);
 
         await handler({ ...mockJobDocument, revision: 4 }, mockDb);
@@ -229,7 +228,7 @@ describe('infiniteJobRunningUpdate', () => {
           testDeployment,
           DeploymentStatus.RUNNING,
           expect.any(Date),
-          { job: testJob, limit: 1, active_revision: 4, idempotent: true }
+          { job: testJob, limit: 1, idempotent: true }
         );
       });
     });
@@ -246,7 +245,7 @@ describe('infiniteJobRunningUpdate', () => {
           testDeployment,
           DeploymentStatus.RUNNING,
           expect.any(Date),
-          { job: testJob, limit: 1, active_revision: 1, idempotent: true }
+          { job: testJob, limit: 1, idempotent: true }
         );
       });
 
@@ -263,7 +262,7 @@ describe('infiniteJobRunningUpdate', () => {
           TaskType.LIST,
           testDeployment,
           DeploymentStatus.RUNNING,
-          expect.any(Date), { job: testJob, limit: 1, active_revision: 1, idempotent: true }
+          expect.any(Date), { job: testJob, limit: 1, idempotent: true }
         );
       });
 
@@ -281,7 +280,7 @@ describe('infiniteJobRunningUpdate', () => {
           testDeployment,
           DeploymentStatus.RUNNING,
           expect.any(Date),
-          { job: testJob, limit: 1, active_revision: 1, idempotent: true }
+          { job: testJob, limit: 1, idempotent: true }
         );
       });
 
@@ -303,7 +302,7 @@ describe('infiniteJobRunningUpdate', () => {
           testDeployment,
           DeploymentStatus.RUNNING,
           expectedTime,
-          { job: testJob, limit: 1, active_revision: 1, idempotent: true }
+          { job: testJob, limit: 1, idempotent: true }
         );
       });
 
@@ -325,7 +324,7 @@ describe('infiniteJobRunningUpdate', () => {
           testDeployment,
           DeploymentStatus.RUNNING,
           expectedTime,
-          { job: testJob, limit: 1, active_revision: 1, idempotent: true }
+          { job: testJob, limit: 1, idempotent: true }
         );
       });
     });

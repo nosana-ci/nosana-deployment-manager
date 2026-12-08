@@ -12,7 +12,7 @@ describe("stats", () => {
   it("getStats returns the initial shape after initStats", () => {
     const stats = getStats();
     expect(stats.started_at).toBeInstanceOf(Date);
-    expect(stats.jobs).toEqual({ listed: 0, extended: 0, stopped: 0 });
+    expect(stats.jobs).toEqual({ listed: 0, extended: 0, stopped: 0, updated: 0 });
     expect(stats.tasks).toEqual({
       in_progress: 0,
       failed: 0,
@@ -32,6 +32,7 @@ describe("stats", () => {
     { reason: "COMPLETED" as const, type: TaskType.LIST, jobsField: "listed" as const },
     { reason: "COMPLETED" as const, type: TaskType.EXTEND, jobsField: "extended" as const },
     { reason: "COMPLETED" as const, type: TaskType.STOP, jobsField: "stopped" as const },
+    { reason: "COMPLETED" as const, type: TaskType.UPDATE, jobsField: "updated" as const },
   ])(
     "removeTaskStat with COMPLETED reason credits the matching $jobsField counter",
     ({ reason, type, jobsField }) => {

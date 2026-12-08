@@ -70,13 +70,9 @@ export async function runListTask(
   // decrypt here: the worker decrypts again to sign).
   const useNosanaApiKey = decryptWithKey(task.deployment.vault.vault_key).startsWith("nos_");
 
-  // A deployment that names its market lists straight into that market's
-  // queue: no host-manager request, no node, no hold. Only one with no market
-  // reserves, since choosing a market by its requirements is host-manager's to
-  // do (and the nodes it holds are paid for). Nodes that join a queue holding a
-  // listed job work that job and never enter the queue, so a reservation only
-  // ever fills from nodes no listed job caught first.
-  const listIntoQueue = task.deployment.market !== null;
+  // A deployment that names its market and has no requirements lists straight
+  // into that market's queue: no host-manager request, no node, no hold.
+  const listIntoQueue = task.deployment.market !== null && task.deployment.requirements === null;
 
   // Target and definition hash are frozen together on the first attempt so a
   // reclaim tops up the same plan instead of re-deriving it: the target would

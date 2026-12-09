@@ -9,7 +9,7 @@ import { computeListTimeoutSeconds } from "../../../utils/timeoutBounds.js";
  */
 export function fitListTimeout(
   frozenSeconds: number | undefined,
-  deploymentTimeoutMinutes: number,
+  deploymentTimeoutMinutes: number | undefined,
   marketTimeoutSeconds: number
 ): number {
   if (frozenSeconds != null && frozenSeconds <= marketTimeoutSeconds) return frozenSeconds;

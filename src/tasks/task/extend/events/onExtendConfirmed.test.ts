@@ -105,6 +105,28 @@ describe("onExtendConfirmed", () => {
     expect(insertOne).toHaveBeenCalledOnce();
   });
 
+  it("continues scheduling indefinitely when timeout is omitted (INFINITE extend-forever)", async () => {
+    scheduleTask.mockResolvedValueOnce(true);
+
+    await onExtendConfirmed(
+      events,
+      baseTask({ strategy: DeploymentStrategy.INFINITE, timeout: undefined, rotation_time: 20 }),
+      db,
+      "sig-1",
+      "job-1"
+    );
+
+    // 1_700_000_000 + 6900 - 300 (5m buffer for a 60m period) = 1_700_006_600
+    expect(scheduleTask).toHaveBeenCalledWith(
+      db,
+      TaskType.EXTEND,
+      "dep-1",
+      "RUNNING",
+      new Date(1_700_006_600 * 1000),
+      { job: "job-1", idempotent: true }
+    );
+  });
+
   it("a reclaim replay (next extend already pending) does NOT double-schedule or double-log", async () => {
     scheduleTask.mockResolvedValueOnce(false);
 

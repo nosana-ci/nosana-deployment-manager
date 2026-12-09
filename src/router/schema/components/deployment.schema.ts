@@ -28,7 +28,6 @@ export const DeploymentSchema = Type.Intersect([
     owner: PublicKeySchema,
     status: DeploymentStatusSchema,
     replicas: Type.Number({ minimum: 0 }),
-    timeout: Type.Number({ minimum: 1 }),
     endpoints: Type.Array(EndpointSchema),
     confidential: Type.Boolean(),
     active_revision: Type.Number({ minimum: 0 }),
@@ -38,21 +37,23 @@ export const DeploymentSchema = Type.Intersect([
   }),
   Type.Union([
     Type.Object({
-      strategy: Type.Union(
-        Object.values(DeploymentStrategy)
-          .filter((strategy) => !([DeploymentStrategy.SCHEDULED, DeploymentStrategy.INFINITE] as DeploymentStrategy[]).includes(strategy))
-          .map((val) => Type.Literal(val))
-      ),
+      strategy: Type.Literal(DeploymentStrategy.SIMPLE),
+      timeout: Type.Number({ minimum: 1 }),
+    }),
+    Type.Object({
+      strategy: Type.Literal(DeploymentStrategy["SIMPLE-EXTEND"]),
+      timeout: Type.Optional(Type.Number({ minimum: 1 })),
     }),
     Type.Object({
       strategy: Type.Literal(DeploymentStrategy.SCHEDULED),
+      timeout: Type.Number({ minimum: 1 }),
       schedule: Type.String({
         description: "Cron expression for scheduled deployments",
         pattern: "^\\s*(\\S+)\\s+(\\S+)\\s+(\\S+)\\s+(\\S+)\\s+(\\S+)\\s*$",
       }),
     }),
     Type.Object({
-      timeout: Type.Number({ minimum: 60 }),
+      timeout: Type.Optional(Type.Number({ minimum: 60 })),
       strategy: Type.Literal(DeploymentStrategy.INFINITE),
       rotation_time: Type.Number(),
       startup_timeout: Type.Optional(Type.Number({ minimum: 1 })),

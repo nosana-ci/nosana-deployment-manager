@@ -13,7 +13,8 @@ import {
 
 /**
  * Starts a RUNNING job's EXTEND chain, across all strategies:
- *   - SIMPLE-EXTEND: always schedule EXTEND, in chunks of its timeout.
+ *   - `timeout` omitted (INFINITE / SIMPLE-EXTEND): always schedule EXTEND.
+ *   - SIMPLE-EXTEND with `timeout`: always schedule EXTEND in bounded chunks.
  *   - SIMPLE / SCHEDULED / INFINITE with `timeout > market.jobTimeout`:
  *     schedule EXTEND until the job's on-chain timeout meets `deployment.timeout`.
  *   - SIMPLE / SCHEDULED / INFINITE with `timeout <= market.jobTimeout`: no-op.

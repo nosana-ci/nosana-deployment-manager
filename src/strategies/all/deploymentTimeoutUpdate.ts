@@ -22,7 +22,7 @@ import {
 type InfiniteDeployment = Extract<DeploymentDocument, { strategy: "INFINITE" }>;
 
 /**
- * Reconciles RUNNING jobs when a deployment's `timeout` is updated.
+ * Reconciles RUNNING jobs when a deployment's `timeout` is updated or unset.
  *
  * Because the on-chain program caps every job at one `market.jobTimeout` of
  * unworked time, timeout increases can no longer be applied with a single
@@ -34,7 +34,8 @@ type InfiniteDeployment = Extract<DeploymentDocument, { strategy: "INFINITE" }>;
  *     state cannot be read, so the EXTEND task re-checks it).
  *   - Bounded timeout already met: delete any pending EXTEND so the job runs
  *     out naturally without further extends.
- *   - INFINITE rotation LIST: due `rotation_time` before the job's end.
+ *   - INFINITE rotation LIST: removed when `timeout` is unset (extend-forever
+ *     mode), otherwise due `rotation_time` before the job's end.
  */
 export const deploymentTimeoutUpdate: StrategyListener<DeploymentDocument> = [
   OnEvent.UPDATE,
@@ -103,6 +104,11 @@ async function reconcileInfiniteRotation(
     status: TaskStatus.PENDING,
     tx: null,
   };
+
+  if (deployment.timeout === undefined) {
+    await TasksRepository.delete(pendingRotation);
+    return;
+  }
 
   // The chain cannot shorten a job, so a lowered timeout lets it run out the
   // lifetime already paid for: rotating before that would waste it, and would

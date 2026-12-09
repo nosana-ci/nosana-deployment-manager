@@ -81,6 +81,28 @@ describe("jobRunningExtendUpdate", () => {
     }
   });
 
+  it("schedules EXTEND when INFINITE timeout is omitted", async () => {
+    findDeployment.mockResolvedValue({
+      id: "dep-1",
+      status: DeploymentStatus.RUNNING,
+      strategy: DeploymentStrategy.INFINITE,
+      timeout: undefined,
+      rotation_time: 20,
+    });
+
+    await handler(jobDoc, db);
+
+    // 1_700_000_000 + 3600 - 300 (5m buffer) = 1_700_003_300
+    expect(scheduleTask).toHaveBeenCalledWith(
+      db,
+      TaskType.EXTEND,
+      "dep-1",
+      DeploymentStatus.RUNNING,
+      new Date(1_700_003_300 * 1000),
+      { job: "job-1", idempotent: true }
+    );
+  });
+
   it("schedules EXTEND for SIMPLE-EXTEND even when timeout <= market max", async () => {
     jobsGet.mockResolvedValueOnce({
       market: "market-1",
@@ -121,7 +143,7 @@ describe("jobRunningExtendUpdate", () => {
         id: "dep-1",
         status: DeploymentStatus.RUNNING,
         strategy: DeploymentStrategy.INFINITE,
-        timeout: 240,
+        timeout: undefined,
         rotation_time: 20,
       });
 

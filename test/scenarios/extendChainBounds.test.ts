@@ -107,4 +107,18 @@ describe("EXTEND chain stays in bounds", () => {
     expect(overCap(job)).toEqual([]);
     expect(job.endedAt! - job.timeStart).toBe(4 * HOUR);
   });
+
+  it("SIMPLE-EXTEND with no timeout: keeps one period of unworked time ahead, indefinitely", async () => {
+    const scenario = createScenario({ strategy: DeploymentStrategy["SIMPLE-EXTEND"], marketJobTimeout: HOUR });
+
+    await scenario.start();
+    await scenario.runFor(6 * HOUR);
+
+    const [job] = scenario.chain.jobs();
+    expect(job.endedAt).toBeUndefined();
+    expect(job.extends).toHaveLength(6);
+    expect(overCap(job)).toEqual([]);
+    // The program's guarantee the chain relies on: never more than one period paid ahead.
+    expect(job.timeStart + job.timeout - Math.floor(Date.now() / 1000)).toBeLessThanOrEqual(HOUR);
+  });
 });

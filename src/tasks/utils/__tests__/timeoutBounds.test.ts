@@ -15,9 +15,17 @@ describe("computeListTimeoutSeconds", () => {
     expect(computeListTimeoutSeconds(180, 3600)).toBe(3600);
     expect(computeListTimeoutSeconds(30, 3600)).toBe(1800);
   });
+
+  it("uses full market.jobTimeout when deployment timeout is omitted", () => {
+    expect(computeListTimeoutSeconds(undefined, 3600)).toBe(3600);
+  });
 });
 
 describe("shouldContinueExtending", () => {
+  it("always returns true when deployment timeout is omitted", () => {
+    expect(shouldContinueExtending({ strategy: DeploymentStrategy.INFINITE, timeout: undefined }, 100_000)).toBe(true);
+    expect(shouldContinueExtending({ strategy: DeploymentStrategy["SIMPLE-EXTEND"], timeout: undefined }, 100_000)).toBe(true);
+  });
 
   it("always returns true for SIMPLE-EXTEND even when timeout is set", () => {
     expect(shouldContinueExtending({ strategy: DeploymentStrategy["SIMPLE-EXTEND"], timeout: 60 }, 7200)).toBe(true);
@@ -44,7 +52,7 @@ describe("computeExtendBufferSeconds", () => {
 describe("computeExtendDueAt", () => {
   it("anchors to on-chain timeStart + currentTimeout - buffer with zero drift", () => {
     const due = computeExtendDueAt({
-      deployment: { timeout: 240 },
+      deployment: { timeout: undefined },
       timeStartSeconds: 1_700_000_000,
       currentJobTimeoutSeconds: 6900,
       marketTimeoutSeconds: 3600,
@@ -111,7 +119,7 @@ describe("computeExtendDeltaSeconds", () => {
   it("returns too_early when job still has a full marketTimeout of unworked time", () => {
     expect(
       computeExtendDeltaSeconds({
-        deployment: { strategy: DeploymentStrategy.INFINITE, timeout: 240 },
+        deployment: { strategy: DeploymentStrategy.INFINITE, timeout: undefined },
         currentJobTimeoutSeconds: 3600,
         timeStartSeconds: 1000,
         marketTimeoutSeconds: 3600,

@@ -125,6 +125,14 @@ describe("checkListFunds (self-custody vault)", () => {
     expect(await checkListFunds(makeTask(null, 1440), 1)).toMatchObject({ kind: "affordable", count: 1 });
   });
 
+  it("uses the market's on-chain jobTimeout when deployment timeout is omitted", async () => {
+    getMarketJobTimeout.mockResolvedValue(1800); // 30m market
+    nosBalance.mockResolvedValue(NOS_PER_JOB / 2n);
+    solBalance.mockResolvedValue(SOL_PER_JOB);
+
+    expect(await checkListFunds(makeTask(null, undefined), 1)).toMatchObject({ kind: "affordable", count: 1 });
+  });
+
   it("reserves unchecked when a market's on-chain timeout cannot be read, rather than pricing only the others", async () => {
     getMarketJobTimeout.mockImplementation(async (addr: string) => {
       if (addr === "cheap") throw new Error("Account not found");

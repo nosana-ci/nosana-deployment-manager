@@ -183,7 +183,7 @@ describe("deploymentTimeoutUpdate — INFINITE rotation", () => {
     );
   });
 
-  it("schedules a rotation LIST when the job has none", async () => {
+  it("schedules a rotation LIST when the job has none (switching from extend-forever)", async () => {
     await handler(makeDeployment({ timeout: 180 }), db);
 
     expect(rotationScheduled()).toEqual([
@@ -220,5 +220,18 @@ describe("deploymentTimeoutUpdate — INFINITE rotation", () => {
     await handler(makeDeployment({ timeout: 180, replicas: 1 }), db);
 
     expect(rotationScheduled()).toEqual([]);
+  });
+
+  it("drops the pending rotation LIST and schedules EXTEND when timeout is unset", async () => {
+    await handler(makeDeployment({ timeout: undefined }), db);
+
+    expect(extendScheduled()).toHaveLength(1);
+    expect(tasksDelete).toHaveBeenCalledWith({
+      deploymentId: "dep-1",
+      job: "j1",
+      task: TaskType.LIST,
+      status: TaskStatus.PENDING,
+      tx: null,
+    });
   });
 });

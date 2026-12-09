@@ -16,11 +16,13 @@ import { type JobsDocument, JobsDocumentFields, JobState, TaskType } from "../..
  *     rotated out), one job is stopped, once however often the job is written
  *     RUNNING while that stop is pending. Every active job counts, whatever
  *     revision it runs: a revision change updates them in place;
- *   - its rotation is scheduled: a LIST, `rotation_time` before the job times
- *     out (counted from when it started), keyed on the job so a job written
- *     RUNNING twice queues it once. It is the job's replacement to be: listed
- *     ahead of the end when a node is spare, or as soon as the job ends (see
- *     `infiniteJobStateCompletedOrStopUpdate`).
+ *   - when `deployment.timeout` is set, its rotation is scheduled: a LIST,
+ *     `rotation_time` before the job times out (counted from when it started),
+ *     keyed on the job so a job written RUNNING twice queues it once. It is the
+ *     job's replacement to be: listed ahead of the end when a node is spare, or
+ *     as soon as the job ends (see `infiniteJobStateCompletedOrStopUpdate`).
+ *     Without a timeout the job extends indefinitely (via
+ *     `jobRunningExtendUpdate`) and is replaced only when it ends.
  */
 export const infiniteJobRunningUpdate: StrategyListener<JobsDocument> = [
   OnEvent.UPDATE,
@@ -56,18 +58,20 @@ export const infiniteJobRunningUpdate: StrategyListener<JobsDocument> = [
       );
     }
 
-    await scheduleTask(
-      db,
-      TaskType.LIST,
-      deployment.id,
-      deployment.status,
-      computeRotationDueAt(time_start, deployment.timeout, deployment.rotation_time),
-      {
-        job,
-        limit: 1,
-        idempotent: true,
-      }
-    );
+    if (deployment.timeout !== undefined) {
+      await scheduleTask(
+        db,
+        TaskType.LIST,
+        deployment.id,
+        deployment.status,
+        computeRotationDueAt(time_start, deployment.timeout, deployment.rotation_time),
+        {
+          job,
+          limit: 1,
+          idempotent: true,
+        }
+      );
+    }
   },
   {
     fields: [JobsDocumentFields.STATE],

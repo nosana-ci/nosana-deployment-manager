@@ -5,6 +5,7 @@ import { PublicKeySchema, type DeploymentSchema, type ErrorSchema } from "../../
 
 import { DeploymentStrategy } from "../../../../types/index.js";
 import { DeploymentScheduleSchema } from "../../components/deploymentSchedule.schema.js";
+import { DeploymentTimeoutSchema } from "../../components/deploymentTimeout.schema.js";
 import { SshPublicKeysSchema } from "../../components/ssh.schema.js";
 import { RequirementsSchema, type DeploymentRequirements } from "../../components/requirements.schema.js";
 
@@ -17,6 +18,8 @@ export const DeploymentCreateBodySchema = Type.Intersect([
     })),
     requirements: Type.Optional(RequirementsSchema),
     replicas: Type.Number({ minimum: 1, maximum: 100 }),
+    // Outside the strategy union, whose failures read only "Expected union value".
+    timeout: Type.Optional(DeploymentTimeoutSchema),
     confidential: Type.Optional(Type.Boolean()),
     autostart: Type.Optional(Type.Boolean({
       description: "If true, the deployment is started immediately after creation instead of being left as a DRAFT.",
@@ -48,28 +51,18 @@ export const DeploymentCreateBodySchema = Type.Intersect([
   Type.Union([
     Type.Object({
       strategy: Type.Literal(DeploymentStrategy.SIMPLE),
-      timeout: Type.Number({ minimum: 1, description: "Timeout in minutes, must be at least 1 minute." }),
     }),
     Type.Object({
       strategy: Type.Literal(DeploymentStrategy["SIMPLE-EXTEND"]),
-      timeout: Type.Optional(Type.Number({
-        minimum: 1,
-        description: "Optional timeout in minutes (minimum 1). When omitted, jobs extend indefinitely using the market's max timeout until they end.",
-      })),
     }),
     Type.Object({
       strategy: Type.Literal(DeploymentStrategy.SCHEDULED),
-      timeout: Type.Number({ minimum: 1, description: "Timeout in minutes, must be at least 1 minute." }),
       schedule: DeploymentScheduleSchema,
     }),
     Type.Object({
-      timeout: Type.Optional(Type.Number({
-        minimum: 60,
-        description: "Optional timeout in minutes (minimum 60). When omitted, jobs extend indefinitely using the market's max timeout until they end or an extension is rejected.",
-      })),
       strategy: Type.Literal(DeploymentStrategy.INFINITE),
       rotation_time: Type.Optional(Type.Number({
-        description: "Rotation time in minutes. When timeout is set, must be at least 10 minutes less than timeout to allow for proper rotation."
+        description: "Rotation time in minutes, at least 5. When timeout is set, must be at least 10 minutes less than timeout to allow for proper rotation."
       })),
       startup_timeout: Type.Optional(Type.Number({
         minimum: 1,
@@ -85,7 +78,6 @@ export const DeploymentMetadataSchema = Type.Omit(DeploymentCreateBodySchema, [
 ]);
 
 export type DeploymentCreateBody = Static<typeof DeploymentCreateBodySchema> & {
-  timeout?: number; // Required for SIMPLE and SCHEDULED; optional for SIMPLE-EXTEND and INFINITE
   schedule?: string; // Optional for non-scheduled strategies
   rotation_time?: number; // Optional for non-infinite strategies
   startup_timeout?: number; // Optional, infinite strategy only

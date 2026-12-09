@@ -90,8 +90,17 @@ describe("deploymentCreateValidation optional timeout", () => {
     expect(validate(withoutTimeout("SIMPLE-EXTEND")).error).toBeUndefined();
   });
 
-  it("requires timeout for SIMPLE and SCHEDULED", () => {
-    expect(validate(withoutTimeout("SIMPLE")).error).toBeInstanceOf(Error);
-    expect(validate(withoutTimeout("SCHEDULED", { schedule: "0 * * * *" })).error).toBeInstanceOf(Error);
+  it("leaves a missing SIMPLE or SCHEDULED timeout to the strategy rules", () => {
+    expect(validate(withoutTimeout("SIMPLE")).error).toBeUndefined();
+    expect(validate(withoutTimeout("SCHEDULED", { schedule: "0 * * * *" })).error).toBeUndefined();
+  });
+
+  it("accepts a null timeout, as timeout update does", () => {
+    expect(validate(body({ strategy: "INFINITE", timeout: null })).error).toBeUndefined();
+  });
+
+  it("names the timeout when it is under a minute, whatever the strategy", () => {
+    expect(validate(body({ strategy: "SIMPLE", timeout: 0.5 })).error?.message).toMatch(/^timeout: /);
+    expect(validate(body({ strategy: "INFINITE", timeout: 0.5 })).error?.message).toMatch(/^timeout: /);
   });
 });

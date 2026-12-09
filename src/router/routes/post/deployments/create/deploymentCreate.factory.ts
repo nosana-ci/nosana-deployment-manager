@@ -158,8 +158,8 @@ export async function createNewDeploymentRevision(
   };
 }
 
-function requireTimeout(timeout: number | undefined, strategy: string): number {
-  if (timeout === undefined) throw new Error(`Timeout must be provided for ${strategy} deployments.`);
+function requireTimeout(timeout: number | null | undefined, strategy: string): number {
+  if (timeout == null) throw new Error(`Timeout must be provided for ${strategy} deployments.`);
   return timeout;
 }
 
@@ -216,7 +216,7 @@ export async function createDeployment(
     owner,
     status: DeploymentStatus.DRAFT,
     replicas,
-    ...(timeout !== undefined && { timeout }),
+    ...(timeout != null && { timeout }),
     active_revision: 1,
     confidential: confidential ?? getConfig().confidential_by_default,
     created_at,

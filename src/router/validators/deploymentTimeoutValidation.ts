@@ -4,6 +4,12 @@ import { DeploymentStrategy } from "../../types/index.js";
 /** The shortest timeout an INFINITE deployment may set. */
 const MIN_INFINITE_TIMEOUT_MINUTES = 60;
 
+/**
+ * The shortest rotation time an INFINITE deployment may be created with: the
+ * replacement must be listed, picked up and started before the job ends.
+ */
+const MIN_ROTATION_TIME_MINUTES = 5;
+
 /** How long an INFINITE job runs, at least, before its rotation starts. */
 const MIN_RUN_BEFORE_ROTATION_MINUTES = 10;
 
@@ -35,4 +41,13 @@ export function deploymentTimeoutError(
     return ErrorMessages.deployments.INVALID_ROTATION_TIME;
   }
   return null;
+}
+
+/**
+ * Why a rotation time given on create would be rejected, or null. Only the
+ * input is held to the floor: `deploymentTimeoutError` also judges stored
+ * values, which a deployment could not change if they fell below it.
+ */
+export function rotationTimeError(rotationTimeMinutes: number): string | null {
+  return rotationTimeMinutes < MIN_ROTATION_TIME_MINUTES ? ErrorMessages.deployments.ROTATION_TIME_TOO_SHORT : null;
 }

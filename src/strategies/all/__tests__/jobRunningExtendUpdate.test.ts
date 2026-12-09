@@ -7,6 +7,7 @@ const findDeployment = vi.fn();
 const scheduleTask = vi.fn();
 const jobsGet = vi.fn();
 const getMarketJobTimeout = vi.fn();
+const handleExtensionRejected = vi.fn();
 
 vi.mock("@nosana/kit", () => ({
   address: (a: string) => a,
@@ -20,6 +21,9 @@ vi.mock("../../../tasks/scheduleTask.js", () => ({
 }));
 vi.mock("../../../kit/index.js", () => ({
   getKit: () => ({ jobs: { get: (...a: unknown[]) => jobsGet(...a) } }),
+}));
+vi.mock("../../../tasks/task/extend/rejection/handleExtensionRejected.js", () => ({
+  handleExtensionRejected: (...a: unknown[]) => handleExtensionRejected(...a),
 }));
 vi.mock("../../../kit/marketTimeout.js", () => ({
   getMarketJobTimeout: (...a: unknown[]) => getMarketJobTimeout(...a),
@@ -41,6 +45,7 @@ beforeEach(() => {
     extensionRejected: false,
   });
   getMarketJobTimeout.mockReset().mockResolvedValue(3600);
+  handleExtensionRejected.mockReset().mockResolvedValue(undefined);
 });
 
 describe("jobRunningExtendUpdate", () => {
@@ -81,7 +86,7 @@ describe("jobRunningExtendUpdate", () => {
     }
   });
 
-  it("schedules EXTEND when INFINITE timeout is omitted", async () => {
+  it("schedules EXTEND with rotation_time buffer when INFINITE timeout is omitted", async () => {
     findDeployment.mockResolvedValue({
       id: "dep-1",
       status: DeploymentStatus.RUNNING,
@@ -92,13 +97,13 @@ describe("jobRunningExtendUpdate", () => {
 
     await handler(jobDoc, db);
 
-    // 1_700_000_000 + 3600 - 300 (5m buffer) = 1_700_003_300
+    // 1_700_000_000 + 3600 - 1200 (20m buffer) = 1_700_002_400
     expect(scheduleTask).toHaveBeenCalledWith(
       db,
       TaskType.EXTEND,
       "dep-1",
       DeploymentStatus.RUNNING,
-      new Date(1_700_003_300 * 1000),
+      new Date(1_700_002_400 * 1000),
       { job: "job-1", idempotent: true }
     );
   });
@@ -128,6 +133,28 @@ describe("jobRunningExtendUpdate", () => {
       new Date(1_700_001_620 * 1000),
       { job: "job-1", idempotent: true }
     );
+  });
+
+  it("hands a job whose node already rejects extensions to rejection handling instead of scheduling EXTEND", async () => {
+    jobsGet.mockResolvedValueOnce({
+      state: 1,
+      market: "market-1",
+      timeStart: 1_700_000_000,
+      timeout: 3600,
+      extensionRejected: true,
+    });
+    findDeployment.mockResolvedValue({
+      id: "dep-1",
+      status: DeploymentStatus.RUNNING,
+      strategy: DeploymentStrategy.INFINITE,
+      timeout: undefined,
+      rotation_time: 20,
+    });
+
+    await handler(jobDoc, db);
+
+    expect(scheduleTask).not.toHaveBeenCalled();
+    expect(handleExtensionRejected).toHaveBeenCalledWith(db, expect.objectContaining({ id: "dep-1" }), "job-1");
   });
 
   it("skips when on-chain job is already COMPLETED or STOPPED", async () => {

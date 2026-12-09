@@ -40,6 +40,7 @@ export async function updateAllUnfinishedJobs(kit: NosanaClient, db: Db) {
             // On-chain timeEnd stays 0 until the job actually ends — leave the
             // doc field absent rather than storing a bogus epoch-0 stamp.
             ...(Number(job.timeEnd) ? { time_end: Number(job.timeEnd) } : {}),
+            ...(job.extensionRejected ? { extension_rejected: true } : {}),
           },
         },
         upsert: false

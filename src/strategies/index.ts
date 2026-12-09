@@ -7,6 +7,7 @@ import {
   deploymentStatusStoppingUpdate,
   deploymentTimeoutUpdate,
   jobEndpointStatusUpdate,
+  jobExtensionRejectedUpdate,
   jobRunningExtendUpdate,
   jobRunningOutdatedRevisionUpdate,
 } from "./all/index.js";
@@ -41,6 +42,7 @@ export const strategyListeners: StrategyListeners = {
     jobEndpointStatusUpdate,
     jobRunningExtendUpdate,
     jobRunningOutdatedRevisionUpdate,
+    jobExtensionRejectedUpdate,
     infiniteJobRunningUpdate,
     infiniteJobStateCompletedOrStopUpdate,
   ],

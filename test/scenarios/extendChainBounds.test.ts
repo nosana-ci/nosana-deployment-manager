@@ -76,7 +76,7 @@ describe("EXTEND chain stays in bounds", () => {
     expect(job.endedAt! - job.timeStart).toBe(45 * MINUTE);
   });
 
-  it("INFINITE, 4h on a 1h market: extended a period at a time, ends at exactly 4h", async () => {
+  it("INFINITE, 4h with a 20m rotation: extends early enough to rotate, ends at exactly 4h", async () => {
     const scenario = createScenario({
       strategy: DeploymentStrategy.INFINITE,
       timeout: 240,
@@ -92,19 +92,26 @@ describe("EXTEND chain stays in bounds", () => {
         "0:00:00  LIST job#1 for 60m",
         "0:00:00  job#1 starts running",
         "0:00:00  DM LIST task: COMPLETED",
-        "0:55:00  EXTEND job#1 60m -> 115m",
-        "0:55:00  DM EXTEND task: COMPLETED",
-        "1:50:00  EXTEND job#1 115m -> 170m",
-        "1:50:00  DM EXTEND task: COMPLETED",
-        "2:45:00  EXTEND job#1 170m -> 225m",
-        "2:45:00  DM EXTEND task: COMPLETED",
-        "3:40:00  EXTEND job#1 225m -> 240m",
-        "3:40:00  DM EXTEND task: COMPLETED",
+        "0:40:00  EXTEND job#1 60m -> 100m",
+        "0:40:00  DM EXTEND task: COMPLETED",
+        "1:20:00  EXTEND job#1 100m -> 140m",
+        "1:20:00  DM EXTEND task: COMPLETED",
+        "2:00:00  EXTEND job#1 140m -> 180m",
+        "2:00:00  DM EXTEND task: COMPLETED",
+        "2:40:00  EXTEND job#1 180m -> 220m",
+        "2:40:00  DM EXTEND task: COMPLETED",
+        "3:20:00  EXTEND job#1 220m -> 240m",
+        "3:20:00  DM EXTEND task: COMPLETED",
         "4:00:00  job#1 ran out after 240m",
       ]
     `);
     const [job] = scenario.chain.jobs();
     expect(overCap(job)).toEqual([]);
+    // Every extend lands at least the rotation time before the job would have run out.
+    const timeoutsBefore = [job.listedTimeout, ...job.extends.map((e) => e.grantedTimeout)];
+    job.extends.forEach(({ at }, i) => {
+      expect(job.timeStart + timeoutsBefore[i] - at).toBeGreaterThanOrEqual(20 * MINUTE);
+    });
     expect(job.endedAt! - job.timeStart).toBe(4 * HOUR);
   });
 

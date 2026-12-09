@@ -36,6 +36,9 @@ type InfiniteDeployment = Extract<DeploymentDocument, { strategy: "INFINITE" }>;
  *     out naturally without further extends.
  *   - INFINITE rotation LIST: removed when `timeout` is unset (extend-forever
  *     mode), otherwise due `rotation_time` before the job's end.
+ *
+ * A job whose node rejected extensions is left to `handleExtensionRejected`,
+ * which owns its rotation.
  */
 export const deploymentTimeoutUpdate: StrategyListener<DeploymentDocument> = [
   OnEvent.UPDATE,
@@ -67,6 +70,8 @@ async function reconcileExtendTask(
   job: string,
   plan: ExtendPlan
 ): Promise<void> {
+  if (plan.kind === "rejected") return;
+
   const pendingExtend = {
     deploymentId: deployment.id,
     job,
@@ -96,6 +101,8 @@ async function reconcileInfiniteRotation(
   jobDoc: JobsDocument,
   onchain: OnchainJob | null
 ): Promise<void> {
+  if (jobDoc.extension_rejected || onchain?.extensionRejected) return;
+
   const { job } = jobDoc;
   const pendingRotation = {
     deploymentId: deployment.id,

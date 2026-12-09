@@ -33,6 +33,7 @@ export const ErrorMessages = {
     INVALID_ACTIVE_REVISION: "The specified revision does not exist.",
     REVISION_ALREADY_ACTIVE: "The specified revision is already active.",
     INVALID_ROTATION_TIME: "Rotation time must be at least 10 minutes less than timeout.",
+    ROTATION_TIME_TOO_SHORT: "Rotation time must be at least 5 minutes.",
     INVALID_TIMEOUT: "Timeout for infinite deployments must be at least 1 hour.",
     TIMEOUT_REQUIRED: "Timeout is required for simple and scheduled deployments.",
     STARTUP_TIMEOUT_WITHOUT_ENDPOINTS:

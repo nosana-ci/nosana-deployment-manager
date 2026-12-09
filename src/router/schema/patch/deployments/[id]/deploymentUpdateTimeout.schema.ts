@@ -1,6 +1,7 @@
 import { FastifySchema } from "fastify";
 import { Static, Type } from "@sinclair/typebox";
 import { ErrorSchema } from "../../../index.schema";
+import { DeploymentTimeoutSchema } from "../../../components/deploymentTimeout.schema.js";
 
 const DeploymentUpdateTimeoutSuccess = Type.Object({
   timeout: Type.Union([Type.Number(), Type.Null()]),
@@ -28,10 +29,7 @@ export const DeploymentUpdateTimeoutSchema: FastifySchema = {
     required: ["deployment"],
   },
   body: Type.Object({
-    timeout: Type.Union([
-      Type.Number({ minimum: 1 }),
-      Type.Null(),
-    ]),
+    timeout: DeploymentTimeoutSchema,
   }),
   response: {
     200: {

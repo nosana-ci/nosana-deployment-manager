@@ -4,12 +4,18 @@ import { address } from '@nosana/kit';
 import { deployerClient } from '../../setup.js';
 import { hostManagerMock } from '../../mocks/hostManagerMock.js';
 
+/**
+ * Queue the test node in a market. `getMarketAddress` is read when the step
+ * runs: a deployment placed by requirements has no market, so it fails there.
+ */
 export function joinMarketQueue(
-  getMarketAddress: () => string,
+  getMarketAddress: () => string | null,
   options: { verifyQueued?: boolean } = {}
 ) {
   return async () => {
-    const marketAddress = address(getMarketAddress());
+    const market = getMarketAddress();
+    if (market === null) throw new Error('joinMarketQueue needs a market: this deployment has none');
+    const marketAddress = address(market);
     const { verifyQueued = true } = options;
 
     // Try to join the queue

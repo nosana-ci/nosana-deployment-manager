@@ -10,7 +10,6 @@ export const createSimpleDeploymentBody = (overrides?: Partial<DeploymentCreateB
   timeout: 60,
   strategy: DeploymentStrategy.SIMPLE,
   confidential: false,
-  // @ts-ignore
   job_definition: {
     version: "0.1",
     type: 'container',

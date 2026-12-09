@@ -20,7 +20,7 @@ export const createKitClient = async (backendUrl: string, keyPath: string): Prom
   const client = createNosanaClient('devnet', {
     logLevel: 'none',
     api: {
-      backend_url: backendUrl,
+      deployment_manager_url: backendUrl,
     }
   });
 

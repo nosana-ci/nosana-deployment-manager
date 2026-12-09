@@ -1,9 +1,7 @@
-import { expect } from 'vitest';
 import { Deployment } from '@nosana/api';
 import { DeploymentStatus, DeploymentStrategy } from '@nosana/kit';
 
 import { createState, createFlow } from '../../utils/index.js';
-import { JobState } from '../../../../src/types/index.js';
 import { checkAllJobsStopped, checkDeploymentJobs, checkSufficientVaultBalance, createDeployment, joinMarketQueue, startDeployment, finishJob, verifyJobAssignedToNode, waitForDeploymentStatus } from '../../common/index.js';
 
 createFlow('Finish Job Prematurely', (step) => {

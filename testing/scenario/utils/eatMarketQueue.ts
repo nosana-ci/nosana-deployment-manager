@@ -1,5 +1,5 @@
 import { address, NosanaClient, MarketQueueType } from "@nosana/kit";
-import { finishJob, joinMarketQueue } from "../common";
+import { finishJob, joinMarketQueue } from "../common/index.js";
 
 export async function eatMarketQueue(marketAddress: string, node: NosanaClient) {
   const market = await node.jobs.market(address(marketAddress));

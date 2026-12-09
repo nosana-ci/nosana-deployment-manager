@@ -1,4 +1,3 @@
-import { expect } from 'vitest';
 import { Deployment } from '@nosana/api';
 import type { State } from '../../utils';
 import { createdDeployments } from '../../setup.js';

@@ -3,18 +3,18 @@ import { NosanaClient, DeploymentStatus, Vault, DeploymentsApi } from '@nosana/k
 import { getScenarioClient, createMarket } from '@nosana/scenario';
 
 import { createKitClient } from './utils/createKitClient.js';
-import { validateThatVaultIsUsable } from "./utils/validateThatVaultIsUsable";
+import { validateThatVaultIsUsable } from "./utils/validateThatVaultIsUsable.js";
 import { Deployment } from "@nosana/api";
 import { eatMarketQueue } from './utils/eatMarketQueue.js';
 import { ensureStakeAccount } from './utils/ensureStakeAccount.js';
-import { QueryClient } from '@nosana/api/dist/client/index.js';
+import type { DeploymentManagerClient } from '@nosana/api/dist/client/deployment-manager/index.js';
 import { createApiClient } from './utils/createApiClient.js';
 import { hostManagerMock } from './mocks/hostManagerMock.js';
 
 export let deployerClient: NosanaClient;
 export let nodeClient: NosanaClient;
 export let vault: Vault;
-export let apiClient: QueryClient;
+export let apiClient: DeploymentManagerClient;
 export const min_balance = { SOL: 0.01, NOS: 0.1 };
 export const topup_balance = { SOL: 0.02, NOS: 0.5 };
 export const createdDeployments: Map<string, Deployment> = new Map();
@@ -41,7 +41,7 @@ beforeAll(async () => {
       key: 'deployer',
       airdropAmount: 100_000_000_000n,
       mintAmount: 1_000_000_000_000n,
-      config: { api: { backend_url: backendUrl } },
+      config: { api: { deployment_manager_url: backendUrl } },
     });
     nodeClient = deployerClient;
     // A node needs a stake account to join a market queue.

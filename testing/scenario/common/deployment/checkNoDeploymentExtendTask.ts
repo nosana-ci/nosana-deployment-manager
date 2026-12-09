@@ -1,9 +1,7 @@
 import { expect } from 'vitest';
-import type { Deployment, DeploymentTasks } from '@nosana/api';
+import type { Deployment } from '@nosana/api';
 
 import { State } from '../../utils/createState.js';
-
-type Task = DeploymentTasks['tasks'][number];
 
 export function checkNoDeploymentExtendTask(
   state: State<Deployment>,

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { OutstandingTasksDocument } from "../../../types/index.js";
 
 const listMarkets = vi.fn();
+const getMarketJobTimeout = vi.fn();
 const balance = vi.fn();
 const createNosanaApi = vi.fn<(...args: unknown[]) => { credits: { balance: typeof balance } }>(() => ({ credits: { balance } }));
 const nosBalance = vi.fn();
@@ -12,6 +13,9 @@ const vaultKey = { value: "solana-secret-key" };
 
 vi.mock("../../../client/hostManager/index.js", () => ({
   listMarkets: (...a: unknown[]) => listMarkets(...a),
+}));
+vi.mock("../../../kit/marketTimeout.js", () => ({
+  getMarketJobTimeout: (...a: unknown[]) => getMarketJobTimeout(...a),
 }));
 vi.mock("@nosana/kit", () => ({
   createNosanaApi: (...a: unknown[]) => createNosanaApi(...a),
@@ -33,11 +37,11 @@ const PREMIUM_CHEAP = { address: "cheap", type: "PREMIUM", usd_reward_per_hour: 
 const PREMIUM_DEAR = { address: "dear", type: "PREMIUM", usd_reward_per_hour: 1, nos_reward_per_second: 0.0005 };
 const COMMUNITY = { address: "community", type: "COMMUNITY", usd_reward_per_hour: null, nos_reward_per_second: 0.00005 };
 
-/** A deployment with a 60 minute timeout. */
-function makeTask(market: string | null): OutstandingTasksDocument {
+/** A deployment with a configurable timeout (default 60 minutes). */
+function makeTask(market: string | null, timeout: number | undefined = 60): OutstandingTasksDocument {
   return {
     deploymentId: "dep-1",
-    deployment: { market, timeout: 60, vault: { vault: "Vault111", vault_key: "k" } },
+    deployment: { market, timeout, vault: { vault: "Vault111", vault_key: "k" } },
   } as unknown as OutstandingTasksDocument;
 }
 
@@ -45,6 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   listMarkets.mockResolvedValue([PREMIUM_CHEAP, PREMIUM_DEAR, COMMUNITY]);
+  getMarketJobTimeout.mockResolvedValue(3600);
   vaultKey.value = "solana-secret-key";
   rent.mockImplementation(async (size: bigint) => (size + 128n) * 6960n);
 });
@@ -110,6 +115,26 @@ describe("checkListFunds (self-custody vault)", () => {
     solBalance.mockResolvedValue(SOL_PER_JOB);
 
     expect(await checkListFunds(makeTask("community"), 1)).toMatchObject({ kind: "affordable", count: 1 });
+  });
+
+  it("caps the checked escrow at the market's on-chain jobTimeout when deployment timeout is longer", async () => {
+    getMarketJobTimeout.mockResolvedValue(3600); // 1h market cap
+    nosBalance.mockResolvedValue(NOS_PER_JOB); // only 1h of NOS, not 24h
+    solBalance.mockResolvedValue(SOL_PER_JOB);
+
+    expect(await checkListFunds(makeTask(null, 1440), 1)).toMatchObject({ kind: "affordable", count: 1 });
+  });
+
+  it("reserves unchecked when a market's on-chain timeout cannot be read, rather than pricing only the others", async () => {
+    getMarketJobTimeout.mockImplementation(async (addr: string) => {
+      if (addr === "cheap") throw new Error("Account not found");
+      return 3600;
+    });
+    // Enough for a job in the cheap market (360000 NOS units an hour), not in the dear one.
+    nosBalance.mockResolvedValue(500_000n);
+    solBalance.mockResolvedValue(10n ** 12n);
+
+    expect(await checkListFunds(makeTask(null), 1)).toBeNull();
   });
 });
 

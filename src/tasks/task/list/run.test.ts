@@ -4,6 +4,7 @@ import { ObjectId, type Db } from "mongodb";
 import { DeploymentStrategy } from "../../../types/index.js";
 import type { OutstandingTasksDocument, TaskReservation, TaskReservationRequest, TxRecord } from "../../../types/index.js";
 import type { OrchestrateResult } from "../../execution/orchestrate/types.js";
+import type * as MarketTimeout from "../../../kit/marketTimeout.js";
 import type * as Wanted from "../../queue/wanted/index.js";
 import type * as ListEvents from "./events/index.js";
 import type * as DefinitionHash from "./resolveDefinitionHash.js";
@@ -65,6 +66,10 @@ const checkListFunds = vi.fn();
 vi.mock("./funds.js", () => ({
   checkListFunds: (...a: unknown[]) => checkListFunds(...a),
 }));
+const getMarketJobTimeout = vi.fn<typeof MarketTimeout.getMarketJobTimeout>(async () => 3600);
+vi.mock("../../../kit/marketTimeout.js", () => ({
+  getMarketJobTimeout: (...a: Parameters<typeof getMarketJobTimeout>) => getMarketJobTimeout(...a),
+}));
 const resolveListDefinitionHash = vi.fn<typeof DefinitionHash.resolveListDefinitionHash>(() => "QmDefinition");
 vi.mock("./resolveDefinitionHash.js", () => ({
   resolveListDefinitionHash: (...a: Parameters<typeof resolveListDefinitionHash>) => resolveListDefinitionHash(...a),
@@ -98,8 +103,10 @@ const inAMinute = () => new Date(Date.now() + 60_000);
 function makeTask(over: {
   target_count?: number;
   ipfs_definition_hash?: string;
+  timeout_seconds?: number;
   replicas: number;
   strategy?: string;
+  timeout?: number;
   jobs?: unknown[];
   market?: string | null;
   requirements?: Record<string, number | string | boolean | string[]> | null;
@@ -115,6 +122,7 @@ function makeTask(over: {
     deploymentId: "dep-1",
     target_count: over.target_count,
     ipfs_definition_hash: over.ipfs_definition_hash,
+    timeout_seconds: over.timeout_seconds,
     reservation: over.reservation,
     reservation_request: over.reservation_request,
     job: over.job,
@@ -126,6 +134,7 @@ function makeTask(over: {
     deployment: {
       replicas: over.replicas,
       strategy: over.strategy ?? "SIMPLE",
+      ...("timeout" in over ? { timeout: over.timeout } : { timeout: 60 }),
       vault: { vault_key: "k" },
       active_revision: 1,
       // No market: the reserving kind (one with a market lists into its queue).
@@ -296,8 +305,8 @@ describe("runListTask reservation (self-custody)", () => {
             reservation: {
               expiresAt: expect.any(Date),
               nodes: [
-                { node: "n1", market: "m" },
-                { node: "n2", market: "m" },
+                { node: "n1", market: "m", timeout: 3600 },
+                { node: "n2", market: "m", timeout: 3600 },
               ],
             },
           },
@@ -309,8 +318,8 @@ describe("runListTask reservation (self-custody)", () => {
     expect(order).toEqual(["persist", "request", "persist", "spawn"]);
     expect(spawnedNodes()).toEqual([
       [
-        { node: "n1", market: "m" },
-        { node: "n2", market: "m" },
+        { node: "n1", market: "m", timeout: 3600 },
+        { node: "n2", market: "m", timeout: 3600 },
       ],
     ]);
     expect(eventTypes()).toEqual(["JOB_RESERVE_CONFIRMED"]);
@@ -332,7 +341,7 @@ describe("runListTask reservation (self-custody)", () => {
       count: 1,
       ttlSeconds: 900,
     });
-    expect(spawnedNodes()).toEqual([[{ node: "n1", market: "premium-a" }]]);
+    expect(spawnedNodes()).toEqual([[{ node: "n1", market: "premium-a", timeout: 3600 }]]);
   });
 
   it("records each confirmed job's node and its own market from the reservation", async () => {
@@ -378,8 +387,8 @@ describe("runListTask reservation (self-custody)", () => {
       reservation: {
         expiresAt: inAMinute(),
         nodes: [
-          { node: "n1", market: "m" },
-          { node: "n2", market: "m" },
+          { node: "n1", market: "m", timeout: 3600 },
+          { node: "n2", market: "m", timeout: 3600 },
         ],
       },
       transactions: [{ unit: 0, signature: "s", lastValidBlockHeight: 1, status: "SENT", jobs: ["j1"], nodes: ["n1"] }],
@@ -389,7 +398,7 @@ describe("runListTask reservation (self-custody)", () => {
 
     expect(requestReservation).not.toHaveBeenCalled(); // the task's one request is already filled
     expect(tasksUpdateOne).not.toHaveBeenCalled();
-    expect(spawnedNodes()).toEqual([[{ node: "n2", market: "m" }]]); // n1 was already assigned
+    expect(spawnedNodes()).toEqual([[{ node: "n2", market: "m", timeout: 3600 }]]); // n1 was already assigned
   });
 
   it("reuses a live hold in any market when the deployment has none", async () => {
@@ -413,8 +422,8 @@ describe("runListTask reservation (self-custody)", () => {
     expect(requestReservation).not.toHaveBeenCalled();
     expect(spawnedNodes()).toEqual([
       [
-        { node: "n1", market: "premium-a" },
-        { node: "n2", market: "premium-b" },
+        { node: "n1", market: "premium-a", timeout: 3600 },
+        { node: "n2", market: "premium-b", timeout: 3600 },
       ],
     ]);
   });
@@ -506,7 +515,7 @@ describe("runListTask reservation (self-custody)", () => {
     const result = await runListTask(db, task, signal());
 
     expect(requestReservation).toHaveBeenCalledTimes(1);
-    expect(spawnedNodes()).toEqual([[{ node: "n1", market: "m" }]]);
+    expect(spawnedNodes()).toEqual([[{ node: "n1", market: "m", timeout: 3600 }]]);
     expect(result.outcome).toBe("COMPLETED");
   });
 
@@ -570,7 +579,7 @@ describe("runListTask reservation (self-custody)", () => {
     const result = await runListTask(db, task, signal());
 
     expect(requestReservation).toHaveBeenCalledTimes(1);
-    expect(spawnedNodes()).toEqual([[{ node: "n1", market: "m" }]]);
+    expect(spawnedNodes()).toEqual([[{ node: "n1", market: "m", timeout: 3600 }]]);
     expect(handOff()[0].options).toMatchObject({ limit: 2, handoff_of: task._id });
     expect(handOff()[0].due.getTime()).toBeLessThanOrEqual(Date.now()); // no cooldown: this round made progress
     expect(eventTypes()).toEqual(["JOB_RESERVE_CONFIRMED", "JOB_RESERVE_SHORTFALL"]);
@@ -588,7 +597,7 @@ describe("runListTask reservation (self-custody)", () => {
 
     const result = await runListTask(db, task, signal());
 
-    expect(spawnedNodes()).toEqual([[{ node: "n1", market: "m" }]]);
+    expect(spawnedNodes()).toEqual([[{ node: "n1", market: "m", timeout: 3600 }]]);
     expect(handOff()[0].options).toMatchObject({ limit: 1, handoff_of: task._id });
     // Backed off: an immediate hand-off would release n1 and re-reserve it at once.
     expect(handOff()[0].due.getTime()).toBeGreaterThanOrEqual(Date.now() + 29_000);
@@ -825,7 +834,7 @@ describe("runListTask funds check", () => {
     await runListTask(db, task, signal());
 
     expect(checkListFunds).not.toHaveBeenCalled();
-    expect(spawnedNodes()).toEqual([[{ node: "n1", market: "m" }]]);
+    expect(spawnedNodes()).toEqual([[{ node: "n1", market: "m", timeout: 3600 }]]);
   });
 });
 
@@ -906,8 +915,8 @@ describe("runListTask once no longer wanted (drain)", () => {
       expect(requestReservation).not.toHaveBeenCalled();
       expect(spawnedNodes()).toEqual([
         [
-          { node: "n1", market: "m" },
-          { node: "n2", market: "m" },
+          { node: "n1", market: "m", timeout: 3600 },
+          { node: "n2", market: "m", timeout: 3600 },
         ],
       ]);
       expect(result).toEqual({ outcome: "COMPLETED", successCount: 2 });
@@ -965,8 +974,8 @@ describe("runListTask API-key path", () => {
     expect(order.slice(-2)).toEqual(["persist", "spawn"]);
     expect(spawnedNodes()).toEqual([
       [
-        { node: "n1", market: "m" },
-        { node: "n2", market: "m" },
+        { node: "n1", market: "m", timeout: 3600 },
+        { node: "n2", market: "m", timeout: 3600 },
       ],
     ]);
     expect(result.outcome).toBe("COMPLETED");
@@ -997,8 +1006,8 @@ describe("runListTask API-key path", () => {
     expect(requestReservation).not.toHaveBeenCalled();
     expect(spawnedNodes()).toEqual([
       [
-        { node: "n1", market: "m" },
-        { node: "n2", market: "m" },
+        { node: "n1", market: "m", timeout: 3600 },
+        { node: "n2", market: "m", timeout: 3600 },
       ],
     ]);
     expect(result.outcome).toBe("COMPLETED");
@@ -1008,7 +1017,7 @@ describe("runListTask API-key path", () => {
 describe("runListTask queue listing (deployment with a market)", () => {
   it("lists straight into the deployment's market: no request, no node, no funds check", async () => {
     reconcileFresh({ confirmed: 2, errored: 0, aborted: false, retry: false });
-    const task = makeTask({ target_count: 2, ipfs_definition_hash: "QmFrozen", replicas: 2, market: "m", requirements: null });
+    const task = makeTask({ target_count: 2, ipfs_definition_hash: "QmFrozen", timeout_seconds: 3600, replicas: 2, market: "m", requirements: null });
 
     const result = await runListTask(db, task, signal());
 
@@ -1016,7 +1025,7 @@ describe("runListTask queue listing (deployment with a market)", () => {
     expect(checkListFunds).not.toHaveBeenCalled();
     expect(tasksUpdateOne).not.toHaveBeenCalled();
     expect(spawnedWorkerData()).toEqual([
-      expect.objectContaining({ ipfs_definition_hash: "QmFrozen", count: 2, startUnit: 0, target: 2 }),
+      expect.objectContaining({ ipfs_definition_hash: "QmFrozen", timeoutSeconds: 3600, count: 2, startUnit: 0, target: 2 }),
     ]);
     expect(spawnedWorkerData()[0]).not.toHaveProperty("nodes");
     expect(eventTypes()).toEqual([]);
@@ -1051,7 +1060,7 @@ describe("runListTask queue listing (deployment with a market)", () => {
       { key: task._id.toHexString(), ...(market && { market }), requirements, count: 1, ttlSeconds: 900 },
       expect.any(AbortSignal)
     );
-    expect(spawnedNodes()).toEqual([[{ node: "n1", market: market ?? "m-cheapest" }]]);
+    expect(spawnedNodes()).toEqual([[{ node: "n1", market: market ?? "m-cheapest", timeout: 3600 }]]);
   });
 
   it("a handled error retries with the cooldown, as any LIST", async () => {
@@ -1088,25 +1097,37 @@ describe("runListTask queue listing (deployment with a market)", () => {
 
     it("marks the batch as posted before the worker sends it", async () => {
       reconcileFresh({ confirmed: 2, errored: 0, aborted: false, retry: false });
-      const task = makeTask({ target_count: 2, ipfs_definition_hash: "Qm", replicas: 2, market: "m" });
+      const task = makeTask({ target_count: 2, ipfs_definition_hash: "Qm", timeout_seconds: 3600, replicas: 2, market: "m" });
 
       const result = await runListTask(db, task, signal());
 
       expect(requestReservation).not.toHaveBeenCalled();
       expect(tasksUpdateOne).toHaveBeenCalledExactlyOnceWith({ _id: task._id }, { $set: { assign_posted_at: expect.any(Date) } });
       expect(order).toEqual(["persist", "spawn"]);
-      expect(spawnedWorkerData()).toEqual([expect.objectContaining({ count: 2, startUnit: 0, target: 2 })]);
+      expect(spawnedWorkerData()).toEqual([expect.objectContaining({ count: 2, startUnit: 0, target: 2, timeoutSeconds: 3600 })]);
       expect(result.outcome).toBe("COMPLETED");
     });
 
     it("does not mark a batch twice on reclaim", async () => {
       reconcileFresh({ confirmed: 2, errored: 0, aborted: false, retry: false });
-      const task = makeTask({ target_count: 2, ipfs_definition_hash: "Qm", replicas: 2, market: "m", assign_posted_at: new Date() });
+      const task = makeTask({ target_count: 2, ipfs_definition_hash: "Qm", timeout_seconds: 3600, replicas: 2, market: "m", assign_posted_at: new Date() });
 
       await runListTask(db, task, signal());
 
       expect(tasksUpdateOne).not.toHaveBeenCalled();
       expect(VaultWorker).toHaveBeenCalledOnce();
+    });
+
+    it("clamps queue listing timeout to the market's on-chain jobTimeout and freezes it on the task", async () => {
+      getMarketJobTimeout.mockResolvedValueOnce(1800);
+      reconcileFresh({ confirmed: 1, errored: 0, aborted: false, retry: false });
+      const task = makeTask({ target_count: 1, ipfs_definition_hash: "Qm", replicas: 1, market: "m", timeout: 120 });
+
+      const result = await runListTask(db, task, signal());
+
+      expect(tasksUpdateOne).toHaveBeenCalledWith({ _id: task._id }, { $set: { timeout_seconds: 1800 } });
+      expect(spawnedWorkerData()).toEqual([expect.objectContaining({ timeoutSeconds: 1800 })]);
+      expect(result.outcome).toBe("COMPLETED");
     });
 
     it("once no longer wanted, re-sends the batch it posted (same key, same target) to record what landed", async () => {

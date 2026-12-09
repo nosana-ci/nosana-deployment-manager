@@ -47,7 +47,6 @@ describe("scheduleTask", () => {
     expect(doc).not.toHaveProperty("job");
     expect(doc).not.toHaveProperty("limit");
     expect(doc).not.toHaveProperty("active_revision");
-    expect(doc).not.toHaveProperty("extend_seconds");
     expect(doc).not.toHaveProperty("run");
     expect(deploymentsFindOne).not.toHaveBeenCalled(); // only a LIST takes a run
   });
@@ -102,7 +101,6 @@ describe("scheduleTask", () => {
         limit: { $exists: false },
         active_revision: { $exists: false },
         run: { $exists: false },
-        extend_seconds: { $exists: false },
       },
       { $setOnInsert: expect.objectContaining({ task: TaskType.EXTEND, job: "job-1" }) },
       { upsert: true }
@@ -136,20 +134,6 @@ describe("scheduleTask", () => {
     );
   });
 
-  it("idempotent match excludes one-shot delta extends so the chain isn't blocked by a re-alignment extend", async () => {
-    updateOne.mockResolvedValueOnce({ upsertedCount: 1 });
-
-    await scheduleTask(db, TaskType.EXTEND, "dep-1", DeploymentStatus.RUNNING, new Date(0), {
-      job: "job-1",
-      idempotent: true,
-    });
-
-    expect(updateOne).toHaveBeenCalledWith(
-      expect.objectContaining({ extend_seconds: { $exists: false } }),
-      expect.anything(),
-      expect.anything()
-    );
-  });
 
   it("a hand-off is created once per source task (implied idempotent), whatever state an earlier one is in", async () => {
     const source = new ObjectId();

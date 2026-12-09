@@ -124,6 +124,11 @@ export type WorkerData = {
    */
   stopTargets?: string[];
   /**
+   * Clamped timeout/extend duration in seconds, resolved and frozen by the
+   * parent against the market's on-chain `jobTimeout` before spawning the worker.
+   */
+  timeoutSeconds?: number;
+  /**
    * Reserved nodes the LIST signer assigns, one job each in the node's own
    * market. Reserved and persisted by the parent before the worker is spawned.
    * Self-custody gets the hold's unused nodes; the API-key path gets the whole

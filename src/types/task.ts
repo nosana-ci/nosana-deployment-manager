@@ -97,8 +97,8 @@ export type TxRecord = {
   run?: string;
 };
 
-/** A node host-manager holds for a LIST task, and the market it is queued in. */
-export type ReservedNode = { node: string; market: string };
+/** A node host-manager holds for a LIST task, its market, and the clamped initial timeout (seconds). */
+export type ReservedNode = { node: string; market: string; timeout?: number };
 
 /**
  * The nodes host-manager filled a LIST task's reservation request with (its key
@@ -147,13 +147,16 @@ export type TaskDocument = {
   limit?: number;
   job?: string;
   /**
-   * One-shot EXTEND: when present the worker extends the job by exactly this many
-   * seconds (instead of `deployment.timeout * 60`) and `onExtendConfirmed` does
-   * NOT reschedule a follow-up cycle. Used to re-align a running job to an
-   * increased deployment timeout (see `applyTimeoutIncrease`) without starting an
-   * extend chain on strategies that don't have one (INFINITE).
+   * Clamped timeout (in seconds) frozen on the first attempt of a queue LIST task
+   * so API-key retries keep an identical idempotency payload hash even if the
+   * market's on-chain `jobTimeout` changes mid-retry.
    */
-  extend_seconds?: number;
+  timeout_seconds?: number;
+  /**
+   * Clamped extend delta (in seconds) frozen on the first attempt of an EXTEND
+   * task so API-key retries keep an identical idempotency payload hash.
+   */
+  resolved_extend_seconds?: number;
   created_at: Date;
   // --- state machine (Phase 1) ---
   status: TaskStatus;

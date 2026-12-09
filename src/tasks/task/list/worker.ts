@@ -35,9 +35,10 @@ import type { WorkerData } from "../../../types/index.js";
  * recorded exactly once across reclaims.
  */
 try {
-  const { kit, useNosanaApiKey, task, taskId, count = 0, startUnit = 0, target, nodes } =
+  const { kit, useNosanaApiKey, task, taskId, timeoutSeconds, count = 0, startUnit = 0, target, nodes } =
     await prepareWorker<WorkerData>(workerData);
-  const { timeout } = task.deployment;
+  const fallbackTimeoutSeconds =
+    timeoutSeconds ?? task.timeout_seconds ?? task.deployment.timeout * 60;
 
   // Resolved + frozen by the parent before the worker is spawned (see
   // resolveDefinitionHash.ts): the shared confidential placeholder pin for a
@@ -50,10 +51,19 @@ try {
     process.exit(1);
   }
 
+  const resolveTimeout = (nodeTimeout?: number): number => {
+    const resolved = nodeTimeout ?? fallbackTimeoutSeconds;
+    if (resolved == null || resolved <= 0) {
+      throw new Error("Missing clamped list timeout");
+    }
+    return resolved;
+  };
+
   if (!nodes) {
     // Queue listing: the parent sends no nodes only for a deployment with a
     // market (one without has host-manager pick it, by reservation).
     const market = task.deployment.market!;
+    const listTimeout = resolveTimeout();
     if (useNosanaApiKey) {
       // The full target set is sent every epoch-0 (the stable payload the key
       // needs); the expired tail is re-posted under fresh epochs. CONFIRMED only
@@ -62,7 +72,7 @@ try {
       const slotCount = target ?? startUnit + count;
       const units = Array.from({ length: slotCount }, (_, slot) => ({
         id: slot,
-        body: { ipfsHash: ipfs_definition_hash, market, timeout: timeout * 60 },
+        body: { ipfsHash: ipfs_definition_hash, market, timeout: listTimeout },
       }));
 
       const result = await runIdempotentBatch({
@@ -97,7 +107,7 @@ try {
       // before broadcast. signBatch throws (no partial) on any failure, so the
       // whole run errors and the task reclaims and reconciles.
       const instructions = await kit.jobs.listMany(
-        { ipfsHash: ipfs_definition_hash, timeout: timeout * 60, market: address(market) },
+        { ipfsHash: ipfs_definition_hash, timeout: listTimeout, market: address(market) },
         count
       );
       const signed = await kit.jobs.signBatch(instructions, { computeUnitMargin: 3 });
@@ -126,7 +136,7 @@ try {
       body: {
         ipfsHash: ipfs_definition_hash,
         market: reserved.market,
-        timeout: timeout * 60,
+        timeout: resolveTimeout(reserved.timeout),
         node: reserved.node,
       },
     }));
@@ -172,7 +182,7 @@ try {
     const instructions = await kit.jobs.assignMany(
       nodes.map((reserved) => ({
         market: address(reserved.market),
-        timeout: timeout * 60,
+        timeout: resolveTimeout(reserved.timeout),
         ipfsHash: ipfs_definition_hash,
         node: address(reserved.node),
       }))

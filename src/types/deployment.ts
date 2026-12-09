@@ -32,16 +32,22 @@ export type DeploymentDocument =
     startup_timeout?: never;
   } & DeploymentDocumentBase)
   | ({
+    strategy: "SIMPLE";
+    schedule?: never;
+    rotation_time?: never;
+    startup_timeout?: never;
+  } & DeploymentDocumentBase)
+  | ({
+    strategy: "SIMPLE-EXTEND";
+    schedule?: never;
+    rotation_time?: never;
+    startup_timeout?: never;
+  } & DeploymentDocumentBase)
+  | ({
     strategy: "INFINITE";
     rotation_time: number;
     schedule?: never;
     startup_timeout?: number;
-  } & DeploymentDocumentBase)
-  | ({
-    strategy: Exclude<DeploymentStrategy, "SCHEDULED">;
-    schedule?: never;
-    rotation_time?: never;
-    startup_timeout?: never;
   } & DeploymentDocumentBase);
 
 export const DeploymentDocumentFields: Record<

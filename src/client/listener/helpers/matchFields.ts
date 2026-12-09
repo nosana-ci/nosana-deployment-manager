@@ -15,10 +15,14 @@
  * once (`{"endpoints": [...]}`), so both shapes occur for the same write
  * depending on how many elements matched — another reason not to key on one.
  */
-export function matchFields(updatedFields: Record<string, unknown>, fields: string[]): boolean {
-  const updated = Object.keys(updatedFields);
+export function matchFields(
+  updatedFields: Record<string, unknown>,
+  fields: string[],
+  removedFields: string[] = []
+): boolean {
+  const touched = [...Object.keys(updatedFields), ...removedFields];
 
   return fields.some((field) =>
-    updated.some((key) => key === field || key.startsWith(`${field}.`))
+    touched.some((key) => key === field || key.startsWith(`${field}.`))
   );
 }

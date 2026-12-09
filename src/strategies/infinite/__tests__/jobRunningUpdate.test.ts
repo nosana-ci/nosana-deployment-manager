@@ -17,9 +17,10 @@ vi.mock('../utils/armStartupDeadline.js', () => ({
 }));
 
 import { OnEvent } from '../../../client/listener/types.js';
-import { getTimeNthMinutesBeforeTimeout } from '../../../tasks/utils/getTimeNthMinutesBeforeTimeout.js';
 
 const mockNow = new Date('2025-12-02T16:00:00Z');
+// The node started the job ten minutes before now, at 15:50.
+const jobStartSeconds = Date.parse('2025-12-02T15:50:00Z') / 1000;
 const testJobDeployment = 'job-deployment-123';
 const testJob = 'job-123';
 
@@ -42,7 +43,7 @@ describe('infiniteJobRunningUpdate', () => {
     node: 'node-123',
     tx: 'tx-123',
     state: JobState.RUNNING,
-    time_start: mockNow.getTime() / 1000,
+    time_start: jobStartSeconds,
     created_at: new Date(),
     updated_at: new Date(),
     revision: 1
@@ -284,46 +285,46 @@ describe('infiniteJobRunningUpdate', () => {
         );
       });
 
-      it('should calculate LIST task time as 20 minutes before timeout', async () => {
-        const timeout = 3600; // 1 hour in seconds
+      it('schedules the rotation LIST rotation_time before the job times out, from when it started', async () => {
         mockFindOne.mockResolvedValue({
           ...baseDeployment,
           strategy: DeploymentStrategy.INFINITE,
-          timeout
+          timeout: 60, // minutes
+          rotation_time: 20,
         });
         mockCountDocuments.mockResolvedValue(3);
 
         await handler(mockJobDocument, mockDb);
 
-        const expectedTime = getTimeNthMinutesBeforeTimeout(timeout);
+        // Started 15:50, times out 16:50, rotates 20 minutes before.
         expect(scheduleTask).toHaveBeenCalledWith(
           mockDb,
           TaskType.LIST,
           testDeployment,
           DeploymentStatus.RUNNING,
-          expectedTime,
+          new Date('2025-12-02T16:30:00Z'),
           { job: testJob, limit: 1, idempotent: true }
         );
       });
 
-      it('should calculate correct time for different timeout values', async () => {
-        const timeout = 7200; // 2 hours in seconds
+      it('moves the rotation with the timeout', async () => {
         mockFindOne.mockResolvedValue({
           ...baseDeployment,
           strategy: DeploymentStrategy.INFINITE,
-          timeout
+          timeout: 120, // minutes
+          rotation_time: 20,
         });
         mockCountDocuments.mockResolvedValue(2);
 
         await handler(mockJobDocument, mockDb);
 
-        const expectedTime = getTimeNthMinutesBeforeTimeout(timeout);
+        // Started 15:50, times out 17:50, rotates 20 minutes before.
         expect(scheduleTask).toHaveBeenCalledWith(
           mockDb,
           TaskType.LIST,
           testDeployment,
           DeploymentStatus.RUNNING,
-          expectedTime,
+          new Date('2025-12-02T17:30:00Z'),
           { job: testJob, limit: 1, idempotent: true }
         );
       });

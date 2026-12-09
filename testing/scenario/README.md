@@ -65,6 +65,8 @@ npm run test:scenarios -- simple-extend basic-flow
 # the reservation flows retry after the DM cooldown and missed-webhook waits for a renewal;
 # run the DM with RETRY_COOLDOWN_BASE_MS=2000 RESERVATION_RENEW_MS=10000 for a fast pass
 npm run test:scenarios -- reservations
+# the market authority lowers a market's jobTimeout mid-run (about 5 minutes)
+npm run test:scenarios -- market-timeout
 
 # teardown
 docker compose down -v

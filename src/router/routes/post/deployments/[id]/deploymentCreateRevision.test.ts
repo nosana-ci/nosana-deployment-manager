@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fastify, { type FastifyInstance, type RouteHandler } from "fastify";
+import type { WithId } from "mongodb";
 
 import { deploymentCreateRevisionHandler } from "./deploymentCreateRevision.js";
+import { decorateReplyLocals } from "../../../../testing/decorateReplyLocals.js";
 
 import type { DeploymentDocument } from "../../../../../types/index.js";
 
@@ -18,7 +20,7 @@ const DEFINITION = { version: "0.1", type: "container", ops: [] };
 
 // Rolled back: revision 2 is active while revision 3 exists.
 const setDeployment: RouteHandler<{ Params: { deployment: string } }> = async (_req, res) => {
-  res.locals.deployment = { id: DEPLOYMENT, vault: VAULT, active_revision: 2, confidential: false } as unknown as DeploymentDocument;
+  res.locals.deployment = { id: DEPLOYMENT, vault: VAULT, active_revision: 2, confidential: false } as unknown as WithId<DeploymentDocument>;
 };
 
 const db = {
@@ -29,16 +31,7 @@ const db = {
 async function buildServer(): Promise<FastifyInstance> {
   const server = fastify({ logger: false });
 
-  server.decorateReply("locals", {
-    getter() {
-      if (!this._locals) this._locals = { db };
-      return this._locals;
-    },
-    setter(value) {
-      if (!this._locals) this._locals = { db };
-      Object.assign(this._locals, value);
-    },
-  });
+  decorateReplyLocals(server, db);
 
   server.post("/deployments/:deployment/create-revision", { preHandler: [setDeployment] }, deploymentCreateRevisionHandler);
   await server.ready();

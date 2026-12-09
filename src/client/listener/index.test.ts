@@ -111,7 +111,7 @@ describe("createCollectionListener", () => {
 
     const onUpdate = vi.fn();
     const listener = createCollectionListener("deployments", db);
-    listener.addListener("update", onUpdate);
+    listener.addListener("update", onUpdate, {});
 
     const started = listener.start();
     stream.push({
@@ -133,7 +133,7 @@ describe("createCollectionListener", () => {
 
     const onUpdate = vi.fn();
     const listener = createCollectionListener("deployments", db);
-    listener.addListener("update", onUpdate);
+    listener.addListener("update", onUpdate, {});
 
     const started = listener.start();
     stream.push({
@@ -257,7 +257,7 @@ describe("createCollectionListener", () => {
 
     const onUpdate = vi.fn();
     const listener = createCollectionListener("deployments", db);
-    listener.addListener("update", onUpdate);
+    listener.addListener("update", onUpdate, {});
 
     const started = listener.start();
     stream.push({

@@ -5,6 +5,7 @@ import type { WithId } from "mongodb";
 import { addSchemas } from "../../../../../schema/index.schema.js";
 import { GetDeploymentJobHeadersSchema } from "../../../../../schema/get/deployments/[id]/getDeploymentJobHeaders.schema.js";
 import { deploymentGetJobHeadersHandler } from "./index.js";
+import { decorateReplyLocals } from "../../../../../testing/decorateReplyLocals.js";
 
 import type { DeploymentDocument } from "../../../../../../types/index.js";
 import type { JobHeadersWorkerData } from "./worker.js";
@@ -60,16 +61,7 @@ async function buildServer(db: Db): Promise<FastifyInstance> {
   const server = fastify({ logger: false, ajv: { customOptions: { coerceTypes: false } } });
   addSchemas(server);
 
-  server.decorateReply("locals", {
-    getter() {
-      if (!this._locals) this._locals = { db };
-      return this._locals;
-    },
-    setter(value) {
-      if (!this._locals) this._locals = { db };
-      Object.assign(this._locals, value);
-    },
-  });
+  decorateReplyLocals(server, db);
 
   server.get(
     "/deployments/:deployment/headers",

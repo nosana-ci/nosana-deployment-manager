@@ -38,6 +38,17 @@ npm format:
     - if: $CI_MERGE_REQUEST_ID
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
+npm typecheck:
+  image: node:22.23.4
+  stage: test
+  dependencies:
+    - npm install
+  script:
+    - npm run typecheck
+  rules:
+    - if: $CI_MERGE_REQUEST_ID
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
 npm test:
   image: node:22.23.4
   stage: test

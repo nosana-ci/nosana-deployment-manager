@@ -14,9 +14,17 @@ import {
   rescheduleInflight,
 } from "./transitions.js";
 
+/** The parts of a task update these transitions send, as the assertions read them. */
+type SentTaskUpdate = {
+  $set: { status?: TaskStatus; due_at: Date };
+  $inc?: Record<string, number>;
+  $unset?: Record<string, "">;
+};
+
 function fakeTasks() {
   const deleteTasks = vi.fn(async () => ({ acknowledged: true, deletedCount: 1 }));
-  const updateOne = vi.fn(async () => ({ acknowledged: true, matchedCount: 1 }));
+  type UpdateOne = (filter: object, update: SentTaskUpdate) => Promise<{ acknowledged: boolean; matchedCount: number }>;
+  const updateOne = vi.fn<UpdateOne>(async () => ({ acknowledged: true, matchedCount: 1 }));
   return {
     deleteTasks,
     updateOne,

@@ -4,7 +4,7 @@ import type { OutstandingTasksDocument } from "../../../types/index.js";
 
 const listMarkets = vi.fn();
 const balance = vi.fn();
-const createNosanaApi = vi.fn(() => ({ credits: { balance } }));
+const createNosanaApi = vi.fn<(...args: unknown[]) => { credits: { balance: typeof balance } }>(() => ({ credits: { balance } }));
 const nosBalance = vi.fn();
 const solBalance = vi.fn();
 const rent = vi.fn();

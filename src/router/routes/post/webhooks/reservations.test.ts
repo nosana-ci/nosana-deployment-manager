@@ -5,6 +5,7 @@ import { ObjectId } from "mongodb";
 import { setConfig } from "../../../../config/index.js";
 import { addSchemas } from "../../../schema/index.schema.js";
 import { setupWebhooksRoutes } from "../../../setup/setupWebhooksRoutes.js";
+import { decorateReplyLocals } from "../../../testing/decorateReplyLocals.js";
 
 const cancelReservationRequest = vi.fn();
 vi.mock("../../../../client/hostManager/index.js", async (importOriginal) => ({
@@ -24,16 +25,7 @@ const db = {
 async function buildServer(): Promise<FastifyInstance> {
   const server = fastify({ logger: false, ajv: { customOptions: { coerceTypes: false } } });
   addSchemas(server);
-  server.decorateReply("locals", {
-    getter() {
-      if (!this._locals) this._locals = { db };
-      return this._locals;
-    },
-    setter(value) {
-      if (!this._locals) this._locals = { db };
-      Object.assign(this._locals, value);
-    },
-  });
+  decorateReplyLocals(server, db);
   setupWebhooksRoutes(server);
   await server.ready();
   return server;

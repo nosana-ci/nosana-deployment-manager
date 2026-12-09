@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { ObjectId, type Db, type MongoClient } from "mongodb";
+import { ObjectId, type Db, type Filter, type MongoClient } from "mongodb";
 
 const cancelReservationRequest = vi.fn();
 vi.mock("../client/hostManager/index.js", () => ({
@@ -7,6 +7,7 @@ vi.mock("../client/hostManager/index.js", () => ({
 }));
 
 import { getRepository, setRepository, TasksRepository } from "./index.js";
+import { TaskType, type TaskDocument } from "../types/index.js";
 
 const find = vi.fn();
 const deleteMany = vi.fn();
@@ -46,7 +47,7 @@ describe("tasks repository delete", () => {
   it("cancels the reservation request of each deleted LIST task that had a request or a hold", async () => {
     const [a, b] = [new ObjectId(), new ObjectId()];
     find.mockResolvedValue([{ _id: a }, { _id: b }]);
-    const filter = { deploymentId: "dep-1", task: { $ne: "STOP" } };
+    const filter: Filter<TaskDocument> = { deploymentId: "dep-1", task: { $ne: TaskType.STOP } };
 
     const result = await getRepository("tasks").delete(filter);
 

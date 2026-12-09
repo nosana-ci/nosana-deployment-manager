@@ -38,8 +38,11 @@ describe('infiniteJobRunningUpdate', () => {
   const mockJobDocument: JobsDocument = {
     job: testJob,
     deployment: testJobDeployment,
+    market: 'market-123',
+    node: 'node-123',
     tx: 'tx-123',
     state: JobState.RUNNING,
+    time_start: mockNow.getTime() / 1000,
     created_at: new Date(),
     updated_at: new Date(),
     revision: 1

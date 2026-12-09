@@ -1,17 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fastify, { type FastifyInstance, type RouteHandler } from "fastify";
+import type { WithId } from "mongodb";
 
 import { addSchemas } from "../../../../schema/index.schema.js";
 import { DeploymentUpdateStartupTimeoutSchema } from "../../../../schema/patch/deployments/[id]/deploymentUpdateStartupTimeout.schema.js";
 import { deploymentUpdateStartupTimeoutHandler } from "./deploymentUpdateStartupTimeout.js";
 
-import { DeploymentStrategy, type DeploymentAggregation, type Endpoint } from "../../../../../types/index.js";
+import { DeploymentStrategy, type DeploymentDocument, type Endpoint } from "../../../../../types/index.js";
+import { decorateReplyLocals } from "../../../../testing/decorateReplyLocals.js";
 
 const OWNER = "1".repeat(44);
 const DEPLOYMENT = "2".repeat(44);
 
 const AUTH_HEADERS = { "x-user-id": OWNER, authorization: "sig" };
-const ENDPOINT: Endpoint = { opId: "op", port: 8080, url: "https://x.example" };
+const ENDPOINT: Endpoint = { opId: "op", port: 8080, url: "https://x.example", online: false };
 
 const deploymentDoc: {
   id: string;
@@ -20,7 +22,7 @@ const deploymentDoc: {
 } = { id: DEPLOYMENT, strategy: DeploymentStrategy.INFINITE, endpoints: [ENDPOINT] };
 
 const setDeployment: RouteHandler<{ Params: { deployment: string } }> = async (_req, res) => {
-  res.locals.deployment = deploymentDoc as unknown as DeploymentAggregation;
+  res.locals.deployment = deploymentDoc as unknown as WithId<DeploymentDocument>;
 };
 
 const db = {
@@ -31,16 +33,7 @@ async function buildServer(): Promise<FastifyInstance> {
   const server = fastify({ logger: false, ajv: { customOptions: { coerceTypes: false } } });
   addSchemas(server);
 
-  server.decorateReply("locals", {
-    getter() {
-      if (!this._locals) this._locals = { db };
-      return this._locals;
-    },
-    setter(value) {
-      if (!this._locals) this._locals = { db };
-      Object.assign(this._locals, value);
-    },
-  });
+  decorateReplyLocals(server, db);
 
   server.patch(
     "/deployments/:deployment/update-startup-timeout",

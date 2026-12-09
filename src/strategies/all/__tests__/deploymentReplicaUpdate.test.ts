@@ -21,10 +21,12 @@ import { OnEvent } from '../../../client/listener/types.js';
 
 const testDeployment = 'deployment-123';
 
-const baseDeployment: DeploymentDocument = {
+// Every field but `strategy`, which each case sets.
+const baseDeployment = {
   id: testDeployment,
   vault: 'vault-123',
   market: 'market-123',
+  requirements: null,
   owner: 'owner-123',
   name: 'test-deployment',
   status: DeploymentStatus.RUNNING,
@@ -35,7 +37,17 @@ const baseDeployment: DeploymentDocument = {
   confidential: false,
   created_at: new Date('2025-12-02T16:00:00Z'),
   updated_at: new Date('2025-12-02T16:00:00Z'),
-} as unknown as DeploymentDocument;
+};
+
+/** A valid deployment of each replica-scaled strategy: INFINITE also needs its rotation time. */
+function deploymentOf(
+  strategy: Exclude<DeploymentStrategy, typeof DeploymentStrategy.SCHEDULED>,
+  replicas: number
+): DeploymentDocument {
+  return strategy === DeploymentStrategy.INFINITE
+    ? { ...baseDeployment, strategy, replicas, rotation_time: 10 }
+    : { ...baseDeployment, strategy, replicas };
+}
 
 const [eventType, handler, options] = deploymentReplicaUpdate;
 
@@ -76,7 +88,7 @@ describe('deploymentReplicaUpdate', () => {
     it('does nothing when the active job count already equals replicas', async () => {
       mockCountDocuments.mockResolvedValue(9); // 9 active, 9 replicas
 
-      await handler({ ...baseDeployment, strategy: DeploymentStrategy.SIMPLE, replicas: 9 }, mockDb);
+      await handler(deploymentOf(DeploymentStrategy.SIMPLE, 9), mockDb);
 
       expect(scheduleTask).not.toHaveBeenCalled();
     });
@@ -90,7 +102,7 @@ describe('deploymentReplicaUpdate', () => {
     ])('schedules a LIST task for only the shortfall on %s', async (strategy) => {
       mockCountDocuments.mockResolvedValue(2); // 2 active, 5 replicas => add 3
 
-      await handler({ ...baseDeployment, strategy, replicas: 5 }, mockDb);
+      await handler(deploymentOf(strategy, 5), mockDb);
 
       expect(scheduleTask).toHaveBeenCalledWith(
         mockDb,
@@ -105,7 +117,7 @@ describe('deploymentReplicaUpdate', () => {
     it('counts only QUEUED and RUNNING jobs for the deployment', async () => {
       mockCountDocuments.mockResolvedValue(2);
 
-      await handler({ ...baseDeployment, strategy: DeploymentStrategy.SIMPLE, replicas: 5 }, mockDb);
+      await handler(deploymentOf(DeploymentStrategy.SIMPLE, 5), mockDb);
 
       expect(mockCountDocuments).toHaveBeenCalledWith({
         deployment: testDeployment,
@@ -122,7 +134,7 @@ describe('deploymentReplicaUpdate', () => {
     ])('schedules a STOP task for the excess on %s', async (strategy) => {
       mockCountDocuments.mockResolvedValue(5); // 5 active, 2 replicas => stop 3
 
-      await handler({ ...baseDeployment, strategy, replicas: 2 }, mockDb);
+      await handler(deploymentOf(strategy, 2), mockDb);
 
       expect(scheduleTask).toHaveBeenCalledWith(
         mockDb,
@@ -137,7 +149,7 @@ describe('deploymentReplicaUpdate', () => {
     it('does NOT schedule a LIST task when downscaling', async () => {
       mockCountDocuments.mockResolvedValue(5);
 
-      await handler({ ...baseDeployment, strategy: DeploymentStrategy.SIMPLE, replicas: 2 }, mockDb);
+      await handler(deploymentOf(DeploymentStrategy.SIMPLE, 2), mockDb);
 
       expect(scheduleTask).not.toHaveBeenCalledWith(
         mockDb,
@@ -151,7 +163,7 @@ describe('deploymentReplicaUpdate', () => {
       mockCountDocuments.mockResolvedValue(4); // 4 active, 0 replicas => stop 4
 
       await handler(
-        { ...baseDeployment, strategy: DeploymentStrategy.INFINITE, replicas: 0 },
+        deploymentOf(DeploymentStrategy.INFINITE, 0),
         mockDb,
       );
 

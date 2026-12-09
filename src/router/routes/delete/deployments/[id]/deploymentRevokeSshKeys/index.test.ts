@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import fastify, { type FastifyInstance, type RouteHandler } from "fastify";
+import fastify, { type FastifyInstance, type InjectOptions, type RouteHandler } from "fastify";
 
-import { addSchemas, DeploymentRevokeSshKeysSchema } from "../../../../../schema/index.schema.js";
+import { addSchemas } from "../../../../../schema/index.schema.js";
+import { DeploymentRevokeSshKeysSchema } from "../../../../../schema/delete/deployments/[id]/deploymentRevokeSshKeys.schema.js";
 import { deploymentRevokeSshKeysHandler } from "./index.js";
+import { decorateReplyLocals } from "../../../../../testing/decorateReplyLocals.js";
 
-import type { DeploymentAggregation } from "../../../../../../types/index.js";
+import type { WithId } from "mongodb";
+
+import type { DeploymentDocument } from "../../../../../../types/index.js";
 import type { SshKeysWorkerData } from "../../../../../../ssh/worker.js";
 
 const { spawned } = vi.hoisted(() => ({ spawned: [] as SshKeysWorkerData[] }));
@@ -43,7 +47,7 @@ const DEFINITION = { version: "0.1", type: "container", ops: [] };
 const deploymentDoc: Record<string, unknown> = { id: DEPLOYMENT, updated_at: new Date("2026-09-01T00:00:00.000Z"), vault: VAULT, active_revision: 2, confidential: false };
 
 const setDeployment: RouteHandler<{ Params: { deployment: string } }> = async (_req, res) => {
-  res.locals.deployment = deploymentDoc as unknown as DeploymentAggregation;
+  res.locals.deployment = deploymentDoc as unknown as WithId<DeploymentDocument>;
 };
 
 const db = {
@@ -61,16 +65,7 @@ function runningJobs(jobs: Array<{ job: string; node: string | null }>) {
 async function buildServer(): Promise<FastifyInstance> {
   const server = fastify({ logger: false, ajv: { customOptions: { coerceTypes: false } } });
   addSchemas(server);
-  server.decorateReply("locals", {
-    getter() {
-      if (!this._locals) this._locals = { db };
-      return this._locals;
-    },
-    setter(value) {
-      if (!this._locals) this._locals = { db };
-      Object.assign(this._locals, value);
-    },
-  });
+  decorateReplyLocals(server, db);
   server.delete(
     "/deployments/:deployment/ssh-keys",
     { schema: DeploymentRevokeSshKeysSchema, preHandler: [setDeployment] },
@@ -100,7 +95,7 @@ describe("DELETE /deployments/:deployment/ssh-keys", () => {
 
   afterEach(async () => await server.close());
 
-  const revoke = (body: unknown) =>
+  const revoke = (body: InjectOptions["payload"]) =>
     server.inject({ method: "DELETE", url: `/deployments/${DEPLOYMENT}/ssh-keys`, headers: AUTH_HEADERS, payload: body });
 
   it("removes a key and revokes it on every running job", async () => {

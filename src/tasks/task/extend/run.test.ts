@@ -159,6 +159,29 @@ describe("runExtendTask", () => {
     );
   });
 
+  it("retries, with an event, when its signed extend expired before landing", async () => {
+    // The default reconcile signs a unit that neither confirms nor errors: an expiry.
+    const result = await runExtendTask(db, makeTask({ deployment: { timeout: undefined } }), new AbortController().signal);
+
+    expect(VaultWorker).toHaveBeenCalled();
+    expect(result.outcome).toBe("RETRY");
+    expect(eventsInsertOne).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "JOB_EXTEND_ERROR", message: expect.stringContaining("expired") })
+    );
+  });
+
+  it("completes without an expiry retry once its extend confirmed", async () => {
+    reconcileUnits.mockImplementationOnce(async ({ makeWorker }: { makeWorker: (c: number, s: number) => unknown }) => {
+      await makeWorker(1, 0);
+      return { confirmed: 1, errored: 0, aborted: false, retry: false };
+    });
+
+    const result = await runExtendTask(db, makeTask(), new AbortController().signal);
+
+    expect(result.outcome).toBe("COMPLETED");
+    expect(eventsInsertOne).not.toHaveBeenCalled();
+  });
+
   it("completes without signing when bounded deployment timeout is already met", async () => {
     const task = makeTask({ deployment: { strategy: DeploymentStrategy.SIMPLE, timeout: 60 } });
 

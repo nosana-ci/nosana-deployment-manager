@@ -9,6 +9,13 @@ import { finalizeExtendOutcome } from "./finalizeExtendOutcome.js";
 import type { RetrySignal } from "../retry/index.js";
 import type { OutstandingTasksDocument, TaskRunResult } from "../../../types/index.js";
 
+/**
+ * Why a run that signed an extend but saw it neither confirm nor fail is
+ * retried: its transaction expired before landing (an unknown blockhash, a
+ * transient send error, or the blockhash window ran out).
+ */
+const EXTEND_EXPIRED_ERROR = "Extend transaction expired before it landed, retrying.";
+
 export async function runExtendTask(
   db: Db,
   task: OutstandingTasksDocument,
@@ -56,5 +63,12 @@ export async function runExtendTask(
   });
 
   if (result.aborted) return { outcome: "ABORTED", successCount: result.confirmed };
+  // Nothing else schedules this job's next EXTEND: a run that ends with nothing
+  // confirmed, failed or decided must retry, or the job's chain ends silently.
+  // A retry first reads the expired transaction's status, so one that landed
+  // late is confirmed rather than signed again.
+  const undecided = result.confirmed === 0 && !result.retry && stopReason === undefined && retrySignal === undefined;
+  if (undecided) onExtendError(EXTEND_EXPIRED_ERROR, events, task, setRetrySignal);
+
   return finalizeExtendOutcome({ db, task, deployments, result, stopReason, lastError, retrySignal });
 }

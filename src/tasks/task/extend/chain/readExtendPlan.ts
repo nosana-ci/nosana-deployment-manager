@@ -11,7 +11,7 @@ import type { DeploymentDocument } from "../../../../types/index.js";
 const RPC_FALLBACK_DELAY_MS = 60_000;
 
 /** The next step of a running job's EXTEND chain. */
-export type ExtendPlan = { kind: "stop" } | { kind: "due"; at: Date };
+export type ExtendPlan = { kind: "stop" } | { kind: "rejected" } | { kind: "due"; at: Date };
 
 /**
  * Read a job's chain state and plan its next EXTEND. A failed read never drops
@@ -20,13 +20,14 @@ export type ExtendPlan = { kind: "stop" } | { kind: "due"; at: Date };
  * the read failed.
  */
 export async function readExtendPlan(
-  deployment: Pick<DeploymentDocument, "strategy" | "timeout">,
+  deployment: Pick<DeploymentDocument, "strategy" | "timeout" | "rotation_time">,
   job: string
 ): Promise<{ plan: ExtendPlan; onchain: OnchainJob | null }> {
   try {
     const onchain = await getKit().jobs.get(address(job));
     const state = classifyJobForExtend(deployment, onchain);
     if (state === "settled" || state === "target_met") return { plan: { kind: "stop" }, onchain };
+    if (state === "rejected") return { plan: { kind: "rejected" }, onchain };
 
     const at = computeExtendDueAt({
       deployment,

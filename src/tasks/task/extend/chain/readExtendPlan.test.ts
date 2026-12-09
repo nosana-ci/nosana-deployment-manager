@@ -48,6 +48,12 @@ describe("readExtendPlan", () => {
     expect(getMarketJobTimeout).not.toHaveBeenCalled();
   });
 
+  it("reports a rejection the job still needed extending past", async () => {
+    jobsGet.mockResolvedValueOnce(job({ extensionRejected: true }));
+
+    expect((await readExtendPlan(simple, "job-1")).plan).toEqual({ kind: "rejected" });
+  });
+
   it("plans a short re-check, with no chain state, when the job cannot be read", async () => {
     jobsGet.mockRejectedValueOnce(new Error("rpc down"));
     const before = Date.now();

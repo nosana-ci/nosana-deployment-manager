@@ -65,7 +65,7 @@ export const DeploymentCreateBodySchema = Type.Intersect([
     Type.Object({
       timeout: Type.Optional(Type.Number({
         minimum: 60,
-        description: "Optional timeout in minutes (minimum 60). When omitted, jobs extend indefinitely using the market's max timeout until they end.",
+        description: "Optional timeout in minutes (minimum 60). When omitted, jobs extend indefinitely using the market's max timeout until they end or an extension is rejected.",
       })),
       strategy: Type.Literal(DeploymentStrategy.INFINITE),
       rotation_time: Type.Optional(Type.Number({

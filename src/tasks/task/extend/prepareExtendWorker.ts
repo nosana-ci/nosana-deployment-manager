@@ -16,7 +16,7 @@ import {
 import type { RetrySignal } from "../retry/index.js";
 
 /** Why an EXTEND task ended without signing anything. */
-export type ExtendStopReason = "unwanted" | "done" | "deferred";
+export type ExtendStopReason = "unwanted" | "done" | "rejected" | "deferred";
 
 /**
  * The worker that signs this task's EXTEND, or null when nothing is to be
@@ -40,8 +40,8 @@ export async function prepareExtendWorker(args: {
   }
 
   const resolved = await resolveExtendSeconds(task, tasks);
-  if (resolved.kind === "done") {
-    setStopReason("done");
+  if (resolved.kind === "done" || resolved.kind === "rejected") {
+    setStopReason(resolved.kind);
     return null;
   }
   if (resolved.kind === "defer") {

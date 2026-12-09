@@ -42,12 +42,28 @@ export function shouldContinueExtending(
 }
 
 /**
- * Pre-expiry lead time (in seconds) before an EXTEND should fire: 10% of the
- * period, within [60s, 300s], and never more than half the period.
+ * Pre-expiry lead time (in seconds) before an EXTEND should fire.
+ *
+ * For INFINITE deployments, expands the buffer to cover `rotation_time` (capped
+ * at half the period so short markets still leave time to work before extending),
+ * ensuring a rejected extension still leaves a full rotation window with no outage.
  */
-export function computeExtendBufferSeconds(periodSeconds: number): number {
+export function computeExtendBufferSeconds(
+  periodSeconds: number,
+  options?: { strategy?: DeploymentStrategy; rotationTimeMinutes?: number }
+): number {
   const halfPeriod = Math.max(1, Math.floor(periodSeconds / 2));
-  return Math.min(Math.max(Math.floor(periodSeconds * TEN_PERCENT), MIN_BUFFER_SECONDS), MAX_BUFFER_SECONDS, halfPeriod);
+  const standard = Math.min(
+    Math.max(Math.floor(periodSeconds * TEN_PERCENT), MIN_BUFFER_SECONDS),
+    MAX_BUFFER_SECONDS,
+    halfPeriod
+  );
+
+  if (options?.strategy !== DeploymentStrategy.INFINITE) return standard;
+
+  const rotationMinutes = options.rotationTimeMinutes ?? getConfig().default_minutes_before_timeout;
+  const rotationBuffer = Math.min(rotationMinutes * SECONDS_PER_MINUTE, halfPeriod);
+  return Math.max(standard, rotationBuffer);
 }
 
 /**
@@ -55,7 +71,7 @@ export function computeExtendBufferSeconds(periodSeconds: number): number {
  * so the buffer never drifts across periods under the on-chain unworked-time cap.
  */
 export function computeExtendDueAt(params: {
-  deployment: Pick<DeploymentDocument, "timeout">;
+  deployment: Pick<DeploymentDocument, "strategy" | "timeout" | "rotation_time">;
   timeStartSeconds: number;
   currentJobTimeoutSeconds: number;
   marketTimeoutSeconds: number;
@@ -66,7 +82,10 @@ export function computeExtendDueAt(params: {
       ? Math.min(deployment.timeout * SECONDS_PER_MINUTE, marketTimeoutSeconds, currentJobTimeoutSeconds)
       : Math.min(marketTimeoutSeconds, currentJobTimeoutSeconds);
 
-  const bufferSeconds = computeExtendBufferSeconds(periodSeconds);
+  const bufferSeconds = computeExtendBufferSeconds(periodSeconds, {
+    strategy: deployment.strategy,
+    rotationTimeMinutes: deployment.rotation_time,
+  });
 
   const baseSeconds = timeStartSeconds > 0 ? timeStartSeconds : Math.floor(Date.now() / 1000);
   const deadlineSeconds = baseSeconds + currentJobTimeoutSeconds;

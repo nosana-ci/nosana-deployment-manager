@@ -1,5 +1,6 @@
 import type { Db } from "mongodb";
 
+import { handleTaskExtensionRejected } from "./rejection/handleTaskExtensionRejected.js";
 import { handleTerminalExtendError } from "./handleTerminalExtendError.js";
 import {
   type RetrySignal,
@@ -25,6 +26,10 @@ export async function finalizeExtendOutcome(args: {
 }): Promise<TaskRunResult> {
   const { db, task, deployments, result, stopReason, lastError, retrySignal } = args;
 
+  if (stopReason === "rejected") {
+    await handleTaskExtensionRejected(db, task);
+    return { outcome: "COMPLETED", successCount: result.confirmed };
+  }
   if (stopReason) return { outcome: "COMPLETED", successCount: result.confirmed };
 
   // Before the terminal errors: a clawed-back owner is banned whatever else

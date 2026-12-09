@@ -22,7 +22,8 @@ import { type JobsDocument, JobsDocumentFields, JobState, TaskType } from "../..
  *     job's replacement to be: listed ahead of the end when a node is spare, or
  *     as soon as the job ends (see `infiniteJobStateCompletedOrStopUpdate`).
  *     Without a timeout the job extends indefinitely (via
- *     `jobRunningExtendUpdate`) and is replaced only when it ends.
+ *     `jobRunningExtendUpdate`) and is replaced when it ends, or at once
+ *     when its node rejects an extension.
  */
 export const infiniteJobRunningUpdate: StrategyListener<JobsDocument> = [
   OnEvent.UPDATE,

@@ -12,6 +12,7 @@ const eventsInsertOne = vi.fn();
 const jobsGet = vi.fn();
 const getMarketJobTimeout = vi.fn();
 const scheduleTask = vi.fn();
+const handleTaskExtensionRejected = vi.fn();
 const archiveBannedOwner = vi.fn();
 
 vi.mock("@nosana/kit", () => ({
@@ -26,6 +27,9 @@ vi.mock("../../../kit/marketTimeout.js", () => ({
 }));
 vi.mock("../../scheduleTask.js", () => ({
   scheduleTask: (...a: unknown[]) => scheduleTask(...a),
+}));
+vi.mock("./rejection/handleTaskExtensionRejected.js", () => ({
+  handleTaskExtensionRejected: (...a: unknown[]) => handleTaskExtensionRejected(...a),
 }));
 vi.mock("../retry/index.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -93,6 +97,7 @@ beforeEach(() => {
   deploymentsUpdateOne.mockReset().mockResolvedValue({});
   eventsInsertOne.mockReset().mockResolvedValue({ acknowledged: true });
   scheduleTask.mockReset().mockResolvedValue(true);
+  handleTaskExtensionRejected.mockReset().mockResolvedValue(undefined);
   archiveBannedOwner.mockReset().mockResolvedValue(undefined);
   getMarketJobTimeout.mockReset().mockResolvedValue(3600);
   const nowSec = Math.floor(Date.now() / 1000);
@@ -125,7 +130,6 @@ describe("runExtendTask", () => {
     expect(archiveBannedOwner).toHaveBeenCalledWith(db, "o");
     expect(result).toEqual({ outcome: "FAILED", successCount: 0 });
   });
-
   it("is judged again right before it signs, and signs nothing once no longer wanted", async () => {
     checkTaskWanted.mockResolvedValue(false);
 
@@ -198,6 +202,111 @@ describe("runExtendTask", () => {
       expect.any(Date),
       { job: "job-1", idempotent: true }
     );
+    expect(result).toEqual({ outcome: "COMPLETED", successCount: 0 });
+  });
+
+  it("triggers rejection handling and does not sign when job.extensionRejected is already true on-chain", async () => {
+    jobsGet.mockResolvedValue({
+      state: 1,
+      market: "market-1",
+      timeStart: Math.floor(Date.now() / 1000) - 3000,
+      timeout: 3600,
+      extensionRejected: true,
+    });
+    const task = makeTask();
+
+    const result = await runExtendTask(db, task, new AbortController().signal);
+
+    expect(VaultWorker).not.toHaveBeenCalled();
+    expect(handleTaskExtensionRejected).toHaveBeenCalledWith(db, task);
+    expect(result).toEqual({ outcome: "COMPLETED", successCount: 0 });
+  });
+
+  it("triggers rejection handling and stops retrying when extend fails with JobExtensionRejected", async () => {
+    reconcileUnits.mockImplementation(async ({ makeWorker, handlers }: {
+      makeWorker: (c: number, s: number) => unknown;
+      handlers: { onError: (u: number, e: string) => void };
+    }) => {
+      await makeWorker(1, 0);
+      handlers.onError(0, 'Transaction simulation failed: {"InstructionError":[0,{"Custom":6025}]}');
+      return { confirmed: 0, errored: 1, aborted: false, retry: false };
+    });
+    const task = makeTask();
+
+    const result = await runExtendTask(db, task, new AbortController().signal);
+
+    expect(handleTaskExtensionRejected).toHaveBeenCalledWith(db, task);
+    expect(result).toEqual({ outcome: "COMPLETED", successCount: 0 });
+  });
+
+  it("re-checks on-chain extensionRejected after an opaque API error and rotates instead of retrying", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    jobsGet
+      .mockResolvedValueOnce({
+        state: 1,
+        market: "market-1",
+        timeStart: nowSec - 3000,
+        timeout: 3600,
+        extensionRejected: false,
+      })
+      .mockResolvedValueOnce({
+        state: 1,
+        market: "market-1",
+        timeStart: nowSec - 3000,
+        timeout: 3600,
+        extensionRejected: true,
+      });
+    reconcileUnits.mockImplementation(async ({ makeWorker, handlers }: {
+      makeWorker: (c: number, s: number) => unknown;
+      handlers: { onError: (u: number, e: string) => void };
+    }) => {
+      await makeWorker(1, 0);
+      handlers.onError(0, "Client manager transaction failed");
+      return { confirmed: 0, errored: 1, aborted: false, retry: false };
+    });
+    const task = makeTask();
+
+    const result = await runExtendTask(db, task, new AbortController().signal);
+
+    expect(handleTaskExtensionRejected).toHaveBeenCalledWith(db, task);
+    expect(result).toEqual({ outcome: "COMPLETED", successCount: 0 });
+  });
+
+  it("bans a clawed-back owner even when the failed extend's job also reports extensionRejected", async () => {
+    const nowSec = Math.floor(Date.now() / 1000);
+    jobsGet
+      .mockResolvedValueOnce({ state: 1, market: "market-1", timeStart: nowSec - 3000, timeout: 3600, extensionRejected: false })
+      .mockResolvedValueOnce({ state: 1, market: "market-1", timeStart: nowSec - 3000, timeout: 3600, extensionRejected: true });
+    reconcileUnits.mockImplementation(async ({ makeWorker, handlers }: {
+      makeWorker: (c: number, s: number) => unknown;
+      handlers: { onError: (u: number, e: string) => void };
+    }) => {
+      await makeWorker(1, 0);
+      handlers.onError(0, "Insufficient credits. Available: $-5.00");
+      return { confirmed: 0, errored: 1, aborted: false, retry: false };
+    });
+    const task = makeTask();
+
+    const result = await runExtendTask(db, task, new AbortController().signal);
+
+    expect(archiveBannedOwner).toHaveBeenCalledWith(db, "o");
+    expect(handleTaskExtensionRejected).not.toHaveBeenCalled();
+    expect(result).toEqual({ outcome: "FAILED", successCount: 0 });
+  });
+
+  it("does not rotate a job whose node rejects extensions once its bounded timeout is already met", async () => {
+    jobsGet.mockResolvedValue({
+      state: 1,
+      market: "market-1",
+      timeStart: Math.floor(Date.now() / 1000) - 3000,
+      timeout: 7200,
+      extensionRejected: true,
+    });
+    const task = makeTask({ deployment: { timeout: 120 } });
+
+    const result = await runExtendTask(db, task, new AbortController().signal);
+
+    expect(handleTaskExtensionRejected).not.toHaveBeenCalled();
     expect(result).toEqual({ outcome: "COMPLETED", successCount: 0 });
   });
 });

@@ -7,6 +7,7 @@ import type { EventsCollection, OutstandingTasksDocument } from "../../../../typ
 const scheduleTask = vi.fn();
 const jobsGet = vi.fn();
 const getMarketJobTimeout = vi.fn();
+const handleTaskExtensionRejected = vi.fn();
 
 vi.mock("@nosana/kit", () => ({
   address: (a: string) => a,
@@ -19,6 +20,9 @@ vi.mock("../../../../kit/marketTimeout.js", () => ({
   getMarketJobTimeout: (...a: unknown[]) => getMarketJobTimeout(...a),
 }));
 vi.mock("../../../scheduleTask.js", () => ({ scheduleTask: (...a: unknown[]) => scheduleTask(...a) }));
+vi.mock("../rejection/handleTaskExtensionRejected.js", () => ({
+  handleTaskExtensionRejected: (...a: unknown[]) => handleTaskExtensionRejected(...a),
+}));
 
 import { onExtendConfirmed } from "./onExtendConfirmed.js";
 
@@ -39,6 +43,7 @@ const db = {} as Db;
 
 beforeEach(() => {
   scheduleTask.mockReset();
+  handleTaskExtensionRejected.mockReset().mockResolvedValue(undefined);
   insertOne.mockClear();
   getMarketJobTimeout.mockReset().mockResolvedValue(3600);
   jobsGet.mockReset().mockResolvedValue({
@@ -105,7 +110,7 @@ describe("onExtendConfirmed", () => {
     expect(insertOne).toHaveBeenCalledOnce();
   });
 
-  it("continues scheduling indefinitely when timeout is omitted (INFINITE extend-forever)", async () => {
+  it("continues scheduling indefinitely when timeout is omitted (INFINITE extend-forever) with rotation_time buffer", async () => {
     scheduleTask.mockResolvedValueOnce(true);
 
     await onExtendConfirmed(
@@ -116,13 +121,13 @@ describe("onExtendConfirmed", () => {
       "job-1"
     );
 
-    // 1_700_000_000 + 6900 - 300 (5m buffer for a 60m period) = 1_700_006_600
+    // 1_700_000_000 + 6900 - 1200 (20m rotation_time buffer) = 1_700_005_700
     expect(scheduleTask).toHaveBeenCalledWith(
       db,
       TaskType.EXTEND,
       "dep-1",
       "RUNNING",
-      new Date(1_700_006_600 * 1000),
+      new Date(1_700_005_700 * 1000),
       { job: "job-1", idempotent: true }
     );
   });
@@ -141,6 +146,23 @@ describe("onExtendConfirmed", () => {
 
     expect(scheduleTask).not.toHaveBeenCalled();
     expect(insertOne).not.toHaveBeenCalled();
+  });
+
+  it("hands a job whose node rejected further extensions to rejection handling instead of ending the chain silently", async () => {
+    jobsGet.mockResolvedValueOnce({
+      state: 1,
+      market: "market-1",
+      timeStart: 1_700_000_000,
+      timeout: 6900,
+      extensionRejected: true,
+    });
+    const task = baseTask({ strategy: DeploymentStrategy.INFINITE, timeout: 600, rotation_time: 20 });
+
+    await onExtendConfirmed(events, task, db, "sig-1", "job-1");
+
+    expect(handleTaskExtensionRejected).toHaveBeenCalledWith(db, task);
+    expect(scheduleTask).not.toHaveBeenCalled();
+    expect(insertOne).toHaveBeenCalledOnce();
   });
 
   it("schedules a short re-check when the job cannot be read after confirm", async () => {

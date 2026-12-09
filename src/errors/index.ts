@@ -34,6 +34,7 @@ export const ErrorMessages = {
     REVISION_ALREADY_ACTIVE: "The specified revision is already active.",
     INVALID_ROTATION_TIME: "Rotation time must be at least 10 minutes less than timeout.",
     INVALID_TIMEOUT: "Timeout for infinite deployments must be at least 1 hour.",
+    TIMEOUT_REQUIRED: "Timeout is required for simple and scheduled deployments.",
     STARTUP_TIMEOUT_WITHOUT_ENDPOINTS:
       "Startup timeout requires the job definition to expose at least one port; without one the job can never report that it came online.",
     FAILED_TO_UPDATE_SSH_KEYS: "Failed to update deployment SSH keys.",

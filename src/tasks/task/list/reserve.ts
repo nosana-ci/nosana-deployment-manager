@@ -6,8 +6,10 @@ import {
   type ReservationRequestResponse,
 } from "../../../client/hostManager/index.js";
 import { getConfig } from "../../../config/index.js";
+import { getMarketJobTimeout } from "../../../kit/marketTimeout.js";
 import { messageOf } from "../../idempotency/errorInfo.js";
 import { checkListFunds, type ListBudget } from "./funds.js";
+import { fitListTimeout } from "./timeout/fitListTimeout.js";
 import { TaskStatus, TaskType } from "../../../types/index.js";
 
 import type { DeploymentRequirements } from "../../../router/schema/components/requirements.schema.js";
@@ -155,6 +157,15 @@ async function submitRequest(
     return { kind: "handoff", backoff: true };
   }
 
+  // Freeze each reserved node's clamped timeout (against its market's on-chain
+  // `jobTimeout`) before persisting `reservation`, so every reclaim within this
+  // hold sends the exact same API idempotency payload hash.
+  try {
+    await attachClampedNodeTimeouts(reservation.nodes, task.deployment.timeout);
+  } catch (error) {
+    return { kind: "retry", error: `Failed to resolve market timeout: ${messageOf(error)}` };
+  }
+
   await tasks.updateOne({ _id: task._id }, { $set: { reservation }, $unset: { reservation_request: "" } });
   const markets = [...new Set(reservation.nodes.map((node) => node.market))];
   await events.insertOne({
@@ -201,6 +212,29 @@ function toReservation({ nodes, holdExpiresAt }: Pick<ReservationRequestResponse
     expiresAt: holdExpiresAt ? new Date(holdExpiresAt) : null,
     nodes: nodes.map(({ nodeAddress, market }) => ({ node: nodeAddress, market })),
   };
+}
+
+/**
+ * Give every reserved node the timeout it is assigned with (seconds, clamped to
+ * its market's on-chain `jobTimeout`), keeping one frozen on an earlier attempt
+ * while the market still allows it. Returns whether any node's timeout changed.
+ */
+export async function attachClampedNodeTimeouts(
+  nodes: ReservedNode[],
+  deploymentTimeoutMinutes: number | undefined
+): Promise<boolean> {
+  const markets = [...new Set(nodes.map((n) => n.market))];
+  const marketTimeouts = new Map(
+    await Promise.all(markets.map(async (market) => [market, await getMarketJobTimeout(market)] as const))
+  );
+
+  let changed = false;
+  for (const node of nodes) {
+    const timeout = fitListTimeout(node.timeout, deploymentTimeoutMinutes, marketTimeouts.get(node.market)!);
+    changed ||= timeout !== node.timeout;
+    node.timeout = timeout;
+  }
+  return changed;
 }
 
 /**

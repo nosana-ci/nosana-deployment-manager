@@ -10,6 +10,8 @@ import { retryCooldownMs } from "../../utils/cooldown.js";
 import { onListConfirmed, onListError, onListExit } from "./events/index.js";
 import { freezeListPlan } from "./freezeListPlan.js";
 import { reserveListNodes, type ReserveOutcome } from "./reserve.js";
+import { resolveQueueListTimeout } from "./timeout/resolveQueueListTimeout.js";
+import { resolveReservationNodeTimeouts } from "./timeout/resolveReservationNodeTimeouts.js";
 import {
   RetrySignal,
   applyRetryState,
@@ -76,53 +78,74 @@ export async function runListTask(
 
   // Queue listing: no nodes; the worker lists `count` jobs into the deployment's
   // market from `startUnit`, and the API path sends the whole frozen `target_count`.
-  const spawnListWorker = (count: number, startUnit: number) =>
+  const spawnListWorker = (count: number, startUnit: number, timeoutSeconds: number) =>
     new VaultWorker<WorkerData>("../tasks/task/list/worker.js", {
       workerData: {
         task,
         taskId: task._id.toHexString(),
         vault: task.deployment.vault.vault_key,
         ipfs_definition_hash: task.ipfs_definition_hash,
+        timeoutSeconds,
         count,
         startUnit,
         target: task.target_count,
       },
     });
 
-  // Reserve the shortfall left after resuming prior records, and persist it
-  // (inside reserveListNodes) before the worker posts anything. A request
-  // host-manager has to queue parks the task; fewer nodes than jobs assigns
-  // what was reserved and hands the rest to a new LIST task (see below).
-  //
-  // The task is judged wanted again first: the run may have waited, and the
-  // stop route flips the status without the deployment lock. One no longer
-  // wanted only drains — the records it holds were resumed above, and the API
-  // path re-sends the batch it posted under the same key so that what landed
-  // is recorded — with no new request, node or signature.
+  const drainUnwanted = async (count: number, startUnit: number) => {
+    if (!useNosanaApiKey || !task.assign_posted_at) return null;
+    if (listIntoQueue) {
+      const timeoutSeconds = await resolveQueueListTimeout({ tasks, events, task, apiKey: useNosanaApiKey, setRetrySignal });
+      return timeoutSeconds != null ? spawnListWorker(count, startUnit, timeoutSeconds) : null;
+    }
+    if (
+      !task.reservation ||
+      !(await resolveReservationNodeTimeouts({
+        tasks,
+        events,
+        task,
+        reservation: task.reservation,
+        persist: false,
+        apiKey: useNosanaApiKey,
+        setRetrySignal,
+      }))
+    ) {
+      return null;
+    }
+    return spawnWorker(task.reservation.nodes, startUnit);
+  };
+
+  const listInMarketQueue = async (count: number, startUnit: number) => {
+    const timeoutSeconds = await resolveQueueListTimeout({ tasks, events, task, apiKey: useNosanaApiKey, setRetrySignal });
+    if (timeoutSeconds == null) return null;
+    if (useNosanaApiKey && !task.assign_posted_at) {
+      await tasks.updateOne({ _id: task._id }, { $set: { assign_posted_at: new Date() } });
+    }
+    return spawnListWorker(count, startUnit, timeoutSeconds);
+  };
+
   let reserved: ReserveOutcome | undefined;
   let draining = false;
   const reserveAndSpawn = async (count: number, startUnit: number) => {
     if (!(await checkTaskWanted(task))) {
       draining = true;
-      if (!useNosanaApiKey || !task.assign_posted_at) return null;
-      if (listIntoQueue) return spawnListWorker(count, startUnit);
-      return task.reservation ? spawnWorker(task.reservation.nodes, startUnit) : null;
+      return drainUnwanted(count, startUnit);
     }
-    if (listIntoQueue) {
-      // The API path posts the whole target under the task's list key, so its
-      // jobs can land unseen from the post on: marked first, as for an assign.
-      if (useNosanaApiKey && !task.assign_posted_at) {
-        await tasks.updateOne({ _id: task._id }, { $set: { assign_posted_at: new Date() } });
-      }
-      return spawnListWorker(count, startUnit);
-    }
+    if (listIntoQueue) return listInMarketQueue(count, startUnit);
+
     const outcome = await reserveListNodes(tasks, events, task, count, signal);
     reserved = outcome;
     if (outcome.kind !== "reserved") return null;
-    // Self-custody signs one assign per unused node. The API-key path posts the
-    // whole hold under the task's assign key: a same-key resend must carry the
-    // same payload, and the worker skips the nodes already recorded. Its jobs
-    // can land unseen from the post on, which is marked first.
+    const timeoutsReady = await resolveReservationNodeTimeouts({
+      tasks,
+      events,
+      task,
+      reservation: outcome.reservation,
+      persist: true,
+      apiKey: useNosanaApiKey,
+      setRetrySignal,
+    });
+    if (!timeoutsReady) return null;
     if (!useNosanaApiKey) return spawnWorker(outcome.nodes, startUnit);
     if (!task.assign_posted_at) {
       await tasks.updateOne({ _id: task._id }, { $set: { assign_posted_at: new Date() } });

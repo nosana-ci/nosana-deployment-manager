@@ -33,6 +33,19 @@ function runCallback(key: string, callback: () => void): void {
   }
 }
 
+function matchesUpdateEvent<T extends Document>(
+  updateDescription: { updatedFields?: Record<string, unknown>; removedFields?: string[] },
+  fullDocument: T | undefined,
+  options: UpdateOptions<T>
+): fullDocument is T {
+  const updatedFields = updateDescription.updatedFields ?? {};
+  const removedFields = updateDescription.removedFields ?? [];
+  if (Object.keys(updatedFields).length === 0 && removedFields.length === 0) return false;
+  if (options.fields && !matchFields(updatedFields, options.fields, removedFields)) return false;
+  if (options.filters && (!fullDocument || !matchFilter(fullDocument, options.filters))) return false;
+  return Boolean(fullDocument);
+}
+
 export function createCollectionListener<T extends Document>(
   key: keyof Collections,
   db: Db
@@ -111,23 +124,9 @@ export function createCollectionListener<T extends Document>(
             break;
           case "update":
             updateCallbacks.forEach(({ options, callback }) => {
-              const updatedFields = event.updateDescription.updatedFields;
-              if (!updatedFields) return;
-
-              if (options.fields && !matchFields(updatedFields, options.fields)) {
-                return;
-              }
-
-              if (
-                options.filters &&
-                (!event.fullDocument || !matchFilter(event.fullDocument, options.filters))
-              ) {
-                return;
-              }
-
-              const { fullDocument } = event;
-              if (fullDocument) {
-                runCallback(key, () => callback(fullDocument, db));
+              if (matchesUpdateEvent(event.updateDescription, event.fullDocument, options)) {
+                const doc = event.fullDocument;
+                runCallback(key, () => callback(doc, db));
               }
             });
             break;

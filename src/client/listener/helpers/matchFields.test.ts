@@ -42,4 +42,9 @@ describe("matchFields", () => {
   it("is false when nothing was updated", () => {
     expect(matchFields({}, ["status"])).toBe(false);
   });
+
+  it("matches fields removed via $unset (reported in removedFields)", () => {
+    expect(matchFields({}, ["timeout"], ["timeout"])).toBe(true);
+    expect(matchFields({ updated_at: new Date() }, ["timeout"], ["other"])).toBe(false);
+  });
 });

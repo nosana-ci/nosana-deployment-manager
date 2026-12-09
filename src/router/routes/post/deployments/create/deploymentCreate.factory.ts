@@ -8,6 +8,7 @@ import { createConfidentialJobDefinition } from "../../../../../definitions/conf
 import { getConfig, setConfig } from "../../../../../config/index.js";
 import { extractSsh, injectSsh } from "../../../../../ssh/index.js";
 import { DeploymentCreateBody } from "../../../../schema/post/index.schema.js";
+import { resolveRotationTime } from "./resolveRotationTime.js";
 
 import {
   DeploymentStatus,
@@ -157,26 +158,52 @@ export async function createNewDeploymentRevision(
   };
 }
 
+function requireTimeout(timeout: number | undefined, strategy: string): number {
+  if (timeout === undefined) throw new Error(`Timeout must be provided for ${strategy} deployments.`);
+  return timeout;
+}
+
+function buildDeploymentDocument(
+  baseFields: DeploymentDocumentBase,
+  body: Pick<DeploymentCreateBody, "strategy" | "schedule" | "timeout" | "rotation_time" | "startup_timeout">
+): DeploymentDocument {
+  const { strategy, schedule, timeout, rotation_time, startup_timeout } = body;
+
+  switch (strategy) {
+    case DeploymentStrategy.SCHEDULED:
+      if (!schedule) throw new Error("Schedule must be provided for scheduled deployments.");
+      return { ...baseFields, strategy, schedule, timeout: requireTimeout(timeout, "scheduled") };
+    case DeploymentStrategy.SIMPLE:
+      return { ...baseFields, strategy, timeout: requireTimeout(timeout, "simple") };
+    case DeploymentStrategy.INFINITE:
+      return {
+        ...baseFields,
+        strategy,
+        rotation_time: resolveRotationTime(rotation_time),
+        ...(startup_timeout !== undefined && { startup_timeout }),
+      };
+    default:
+      return { ...baseFields, strategy };
+  }
+}
+
 export async function createDeployment(
-  {
+  body: DeploymentCreateBody,
+  vault: string,
+  owner: string,
+  created_at: Date
+): Promise<{ deployment: DeploymentDocument; revision: RevisionDocument }> {
+  const {
     name,
     market,
     requirements,
     job_definition,
     replicas,
-    strategy,
-    schedule,
     confidential,
     timeout,
-    rotation_time,
-    startup_timeout,
     ssh_public_keys,
-    idempotency_key
-  }: DeploymentCreateBody,
-  vault: string,
-  owner: string,
-  created_at: Date
-): Promise<{ deployment: DeploymentDocument, revision: RevisionDocument }> {
+    idempotency_key,
+  } = body;
   const { address } = await generateKeyPairSigner();
 
   const baseFields: Omit<DeploymentDocumentBase, "endpoints"> = {
@@ -189,7 +216,7 @@ export async function createDeployment(
     owner,
     status: DeploymentStatus.DRAFT,
     replicas,
-    timeout,
+    ...(timeout !== undefined && { timeout }),
     active_revision: 1,
     confidential: confidential ?? getConfig().confidential_by_default,
     created_at,
@@ -209,39 +236,9 @@ export async function createDeployment(
   );
   if (storedPublicKeys) baseFields.ssh_public_keys = storedPublicKeys;
 
-  if (strategy === DeploymentStrategy.SCHEDULED) {
-    if (!schedule) {
-      throw new Error("Schedule must be provided for scheduled deployments.");
-    }
-    return {
-      deployment: {
-        ...baseFields,
-        strategy,
-        schedule,
-        endpoints
-      }, revision
-    };
-  }
-
-  if (strategy === DeploymentStrategy.INFINITE) {
-    return {
-      deployment: {
-        ...baseFields,
-        strategy,
-        timeout,
-        rotation_time: rotation_time ?? getConfig().default_minutes_before_timeout,
-        ...(startup_timeout !== undefined && { startup_timeout }),
-        endpoints
-      }, revision
-    };
-  }
-
   return {
-    deployment: {
-      ...baseFields,
-      strategy,
-      endpoints
-    }, revision
+    deployment: buildDeploymentDocument({ ...baseFields, endpoints }, body),
+    revision,
   };
 }
 
@@ -265,7 +262,6 @@ export function duplicateDeployment(
     market: overrides.market ?? source.market ?? undefined,
     requirements: source.requirements ?? undefined,
     replicas: source.replicas,
-    timeout: source.timeout,
     confidential: source.confidential,
     ssh_public_keys: source.ssh_public_keys,
     job_definition: jobDefinition,
@@ -274,18 +270,26 @@ export function duplicateDeployment(
   let body: DeploymentCreateBody;
   switch (source.strategy) {
     case DeploymentStrategy.SCHEDULED:
-      body = { ...base, strategy: source.strategy, schedule: source.schedule };
+      body = { ...base, strategy: source.strategy, schedule: source.schedule, timeout: source.timeout };
+      break;
+    case DeploymentStrategy.SIMPLE:
+      body = { ...base, strategy: source.strategy, timeout: source.timeout };
       break;
     case DeploymentStrategy.INFINITE:
       body = {
         ...base,
         strategy: source.strategy,
+        ...(source.timeout !== undefined && { timeout: source.timeout }),
         rotation_time: source.rotation_time,
         startup_timeout: source.startup_timeout,
       };
       break;
     default:
-      body = { ...base, strategy: source.strategy };
+      body = {
+        ...base,
+        strategy: source.strategy,
+        ...(source.timeout !== undefined && { timeout: source.timeout }),
+      };
   }
 
   return createDeployment(body, source.vault, owner, created_at);

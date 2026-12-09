@@ -16,21 +16,20 @@ import type { WorkerData } from "../../../types/index.js";
  * API-key (unchanged): submit via the API and emit CONFIRMED.
  */
 try {
-  const { kit, useNosanaApiKey, task, taskId, startUnit = 0 } =
+  const { kit, useNosanaApiKey, task, taskId, timeoutSeconds, startUnit = 0 } =
     await prepareWorker<WorkerData>(workerData);
-  const {
-    deployment: { timeout },
-    job,
-    extend_seconds,
-  } = task;
+  const { job } = task;
 
   if (!job) {
     throw new Error("No job specified for extension.");
   }
 
-  // One-shot re-alignment extends by an explicit delta; the recurring chain
-  // extends by the full deployment timeout.
-  const seconds = extend_seconds ?? timeout * 60;
+  // The parent resolves the delta, clamped to `worked + market.jobTimeout`,
+  // before spawning this worker.
+  const seconds = timeoutSeconds;
+  if (seconds == null || seconds <= 0) {
+    throw new Error("Missing clamped extend duration.");
+  }
 
   try {
     if (useNosanaApiKey) {

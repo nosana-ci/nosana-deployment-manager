@@ -5,7 +5,7 @@ import { NosanaCollections } from "../../definitions/collection.js";
 import { OnEvent, type StrategyListener } from "../../client/listener/types.js";
 import { armStartupDeadline } from "./utils/armStartupDeadline.js";
 import { isActiveInfiniteDeployment } from "./utils/isActiveInfiniteDeployment.js";
-import { getTimeNthMinutesBeforeTimeout } from "../../tasks/utils/getTimeNthMinutesBeforeTimeout.js";
+import { computeRotationDueAt } from "../../tasks/utils/timeoutBounds.js";
 
 import { type JobsDocument, JobsDocumentFields, JobState, TaskType } from "../../types/index.js";
 
@@ -16,17 +16,20 @@ import { type JobsDocument, JobsDocumentFields, JobState, TaskType } from "../..
  *     rotated out), one job is stopped, once however often the job is written
  *     RUNNING while that stop is pending. Every active job counts, whatever
  *     revision it runs: a revision change updates them in place;
- *   - its rotation is scheduled: a LIST,
- *     `rotation_time` before the job times out, keyed on the job so a job
- *     written RUNNING twice queues it once. It is the job's replacement to be:
- *     listed ahead of the end when a node is spare, or as soon as the job ends
- *     (see `infiniteJobStateCompletedOrStopUpdate`).
+ *   - when `deployment.timeout` is set, its rotation is scheduled: a LIST,
+ *     `rotation_time` before the job times out (counted from when it started),
+ *     keyed on the job so a job written RUNNING twice queues it once. It is the
+ *     job's replacement to be: listed ahead of the end when a node is spare, or
+ *     as soon as the job ends (see `infiniteJobStateCompletedOrStopUpdate`).
+ *     Without a timeout the job extends indefinitely (via
+ *     `jobRunningExtendUpdate`) and is replaced when it ends, or at once
+ *     when its node rejects an extension.
  */
 export const infiniteJobRunningUpdate: StrategyListener<JobsDocument> = [
   OnEvent.UPDATE,
-  async ({ deployment: jobDeployment, job }, db) => {
+  async ({ deployment: jobDeployment, job, time_start }, db) => {
     const deployment = await findDeployment(db, jobDeployment);
-    if (!deployment || !isActiveInfiniteDeployment(deployment)) return;;
+    if (!deployment || !isActiveInfiniteDeployment(deployment)) return;
 
     // A node has taken the job: start its startup-timeout clock (no-op unless the
     // deployment configured one).
@@ -53,21 +56,23 @@ export const infiniteJobRunningUpdate: StrategyListener<JobsDocument> = [
           reason: "overcount",
           idempotent: true,
         },
-      )
+      );
     }
 
-    await scheduleTask(
-      db,
-      TaskType.LIST,
-      deployment.id,
-      deployment.status,
-      getTimeNthMinutesBeforeTimeout(deployment.timeout, deployment.rotation_time),
-      {
-        job,
-        limit: 1,
-        idempotent: true,
-      }
-    )
+    if (deployment.timeout !== undefined) {
+      await scheduleTask(
+        db,
+        TaskType.LIST,
+        deployment.id,
+        deployment.status,
+        computeRotationDueAt(time_start, deployment.timeout, deployment.rotation_time),
+        {
+          job,
+          limit: 1,
+          idempotent: true,
+        }
+      );
+    }
   },
   {
     fields: [JobsDocumentFields.STATE],

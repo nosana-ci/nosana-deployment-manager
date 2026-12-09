@@ -40,13 +40,20 @@ export function selectJobsToStop(
 ): JobsDocument[] {
   if (target) return jobs.filter(({ job }) => job === target);
 
-  const stateRank = (state: JobState) => (state === JobState.QUEUED ? 0 : 1);
+  // Jobs whose node rejected extensions are retired first: once a replacement
+  // comes online on a multi-replica INFINITE deployment, overcount must retire
+  // the rejected job rather than a healthy sibling (whose `updated_at` is older
+  // because `reject_extension` just updated the rejected job's document).
+  const priorityRank = (j: JobsDocument) => {
+    if (j.extension_rejected) return 0;
+    return j.state === JobState.QUEUED ? 1 : 2;
+  };
 
   return jobs
     .filter((job) => !revisionChange || isDelistedOnRevisionChange(job, revisionChange))
     .sort((a, b) => {
-      const byState = stateRank(a.state) - stateRank(b.state);
-      if (byState !== 0) return byState;
+      const byPriority = priorityRank(a) - priorityRank(b);
+      if (byPriority !== 0) return byPriority;
       return a.updated_at.getTime() - b.updated_at.getTime();
     })
     .slice(0, limit || jobs.length);

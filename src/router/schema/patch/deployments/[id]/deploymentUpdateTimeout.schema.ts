@@ -3,7 +3,7 @@ import { Static, Type } from "@sinclair/typebox";
 import { ErrorSchema } from "../../../index.schema";
 
 const DeploymentUpdateTimeoutSuccess = Type.Object({
-  timeout: Type.Number(),
+  timeout: Type.Union([Type.Number(), Type.Null()]),
   updated_at: Type.String(),
 });
 
@@ -13,7 +13,7 @@ export type DeploymentUpdateTimeoutSuccess = Static<
 export type DeploymentUpdateTimeoutError = ErrorSchema;
 
 export const DeploymentUpdateTimeoutSchema: FastifySchema = {
-  description: "Update deployment timeout",
+  description: "Update deployment timeout. Pass null to unset timeout on INFINITE or SIMPLE-EXTEND deployments so jobs extend indefinitely.",
   tags: ["Deployments", "mcp"],
   headers: {
     $ref: "Headers",
@@ -28,7 +28,10 @@ export const DeploymentUpdateTimeoutSchema: FastifySchema = {
     required: ["deployment"],
   },
   body: Type.Object({
-    timeout: Type.Number({ minimum: 60 }),
+    timeout: Type.Union([
+      Type.Number({ minimum: 1 }),
+      Type.Null(),
+    ]),
   }),
   response: {
     200: {
@@ -36,6 +39,16 @@ export const DeploymentUpdateTimeoutSchema: FastifySchema = {
       content: {
         "application/json": {
           schema: DeploymentUpdateTimeoutSuccess,
+        },
+      },
+    },
+    400: {
+      description: "Invalid timeout for the deployment's strategy.",
+      content: {
+        "application/json": {
+          schema: {
+            $ref: "Error",
+          },
         },
       },
     },

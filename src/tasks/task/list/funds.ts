@@ -3,6 +3,8 @@ import { createNosanaApi } from "@nosana/kit";
 import { listMarkets, type HostManagerMarket } from "../../../client/hostManager/index.js";
 import { getConfig } from "../../../config/index.js";
 import { getKit } from "../../../kit/index.js";
+import { getMarketJobTimeout } from "../../../kit/marketTimeout.js";
+import { computeListTimeoutSeconds } from "../../utils/timeoutBounds.js";
 import { decryptWithKey } from "../../../vault/decrypt.js";
 
 import type { OutstandingTasksDocument } from "../../../types/index.js";
@@ -60,34 +62,60 @@ export async function checkListFunds(
     if (markets.length === 0) return null;
 
     const key = decryptWithKey(vault.vault_key);
-    const timeoutSeconds = timeout * 60;
     return key.startsWith("nos_")
-      ? await checkCredits(key, markets, count, timeoutSeconds)
-      : await checkVault(vault.vault, markets, count, timeoutSeconds);
+      ? await checkCredits(key, markets, count, timeout)
+      : await checkVault(vault.vault, markets, count, timeout);
   } catch (error) {
     console.warn(`[funds] could not check deployment ${task.deploymentId}, reserving unchecked`, error);
     return null;
   }
 }
 
+/** A listed market with the timeout, in seconds, a job would be listed for there. */
+type PricedMarket = HostManagerMarket & { timeoutSeconds: number };
+
+/**
+ * Price every market at its listing timeout. Throws when any market's timeout
+ * cannot be read: pricing only the rest could leave out the cheapest and report
+ * an affordable deployment as unaffordable.
+ */
+async function resolveMarketTimeouts(
+  markets: HostManagerMarket[],
+  deploymentTimeoutMinutes: number | undefined
+): Promise<PricedMarket[]> {
+  return Promise.all(
+    markets.map(async (listed) => ({
+      ...listed,
+      timeoutSeconds: computeListTimeoutSeconds(
+        deploymentTimeoutMinutes,
+        await getMarketJobTimeout(listed.address)
+      ),
+    }))
+  );
+}
+
 async function checkCredits(
   apiKey: string,
   markets: HostManagerMarket[],
   count: number,
-  timeoutSeconds: number
+  deploymentTimeoutMinutes: number | undefined
 ): Promise<FundsCheck | null> {
   if (markets.some((listed) => listed.type !== PREMIUM)) {
     return { kind: "fatal", error: "Credit-based jobs are only allowed on premium markets" };
   }
-  const prices = markets.flatMap((listed) => positive(listed.usd_reward_per_hour));
-  if (prices.length === 0) return null;
+  const priced = await resolveMarketTimeouts(
+    markets.filter((listed) => listed.usd_reward_per_hour !== null && listed.usd_reward_per_hour > 0),
+    deploymentTimeoutMinutes
+  );
+  if (priced.length === 0) return null;
 
   const { client_manager_url, network } = getConfig();
   const api = createNosanaApi(network, apiKey, { ...(client_manager_url && { client_manager_url }) });
   const { assignedCredits, reservedCredits, settledCredits } = await api.credits.balance();
   // Counted in client-manager's unit, 0.1 cent, so float dust never costs a job.
   const available = Math.round((assignedCredits - reservedCredits - settledCredits) * 1000);
-  const perJob = creditsCost(Math.min(...prices), timeoutSeconds);
+  const perJob = Math.min(...priced.map((listed) => creditsCost(listed.usd_reward_per_hour!, listed.timeoutSeconds)));
+  const maxTimeoutSeconds = Math.max(...priced.map((listed) => listed.timeoutSeconds));
 
   const affordable = Math.min(count, Math.floor(available / perJob));
   if (affordable < 1) {
@@ -99,7 +127,7 @@ async function checkCredits(
   return {
     kind: "affordable",
     count: affordable,
-    budget: { maxUsdPerHour: available / 1000 / affordable / (timeoutSeconds / 3600) },
+    budget: { maxUsdPerHour: available / 1000 / affordable / (maxTimeoutSeconds / 3600) },
   };
 }
 
@@ -120,10 +148,13 @@ async function checkVault(
   vault: string,
   markets: HostManagerMarket[],
   count: number,
-  timeoutSeconds: number
+  deploymentTimeoutMinutes: number | undefined
 ): Promise<FundsCheck | null> {
-  const prices = markets.flatMap((listed) => positive(listed.nos_reward_per_second));
-  if (prices.length === 0) return null;
+  const priced = await resolveMarketTimeouts(
+    markets.filter((listed) => listed.nos_reward_per_second !== null && listed.nos_reward_per_second > 0),
+    deploymentTimeoutMinutes
+  );
+  if (priced.length === 0) return null;
 
   const kit = getKit();
   const [nos, sol, ...rents] = await Promise.all([
@@ -131,9 +162,11 @@ async function checkVault(
     kit.solana.getBalance(vault),
     ...ASSIGN_ACCOUNT_SIZES.map((size) => kit.solana.rpc.getMinimumBalanceForRentExemption(size).send()),
   ]);
-  const jobPrice = BigInt(Math.round(Math.min(...prices) * NOS_UNITS));
-  const seconds = BigInt(timeoutSeconds);
-  const nosPerJob = jobPrice * seconds;
+  const perMarketCosts = priced.map(
+    (listed) => BigInt(Math.round(listed.nos_reward_per_second! * NOS_UNITS)) * BigInt(listed.timeoutSeconds)
+  );
+  const nosPerJob = perMarketCosts.reduce((min, cost) => (cost < min ? cost : min));
+  const maxSeconds = BigInt(Math.max(...priced.map((listed) => listed.timeoutSeconds)));
   const solPerJob = rents.reduce((sum, rent) => sum + rent, ASSIGN_FEE_LAMPORTS);
 
   const affordable = Math.min(count, Number(nos / nosPerJob), Number(sol / solPerJob));
@@ -145,12 +178,11 @@ async function checkVault(
         `${units(nosPerJob, NOS_UNITS)} NOS and ${units(solPerJob, LAMPORTS)} SOL needed per job`,
     };
   }
-  return { kind: "affordable", count: affordable, budget: { maxJobPrice: Number(nos / (BigInt(affordable) * seconds)) } };
-}
-
-/** Pure: a price as a list of one when it is set and above zero (an unpriced market is skipped). */
-function positive(price: number | null): number[] {
-  return price !== null && price > 0 ? [price] : [];
+  return {
+    kind: "affordable",
+    count: affordable,
+    budget: { maxJobPrice: Number(nos / (BigInt(affordable) * maxSeconds)) },
+  };
 }
 
 /** Pure: base units as a decimal amount for a message. */

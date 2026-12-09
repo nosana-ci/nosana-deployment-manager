@@ -1,8 +1,11 @@
-import { address } from "@nosana/kit";
+import type { Db } from "mongodb";
 
-import { getKit } from "../../kit/index.js";
 import { scheduleTask } from "../../tasks/scheduleTask.js";
 import { JobsRepository, TasksRepository } from "../../repositories/index.js";
+import { computeRotationDueAt, SECONDS_PER_MINUTE } from "../../tasks/utils/timeoutBounds.js";
+import { readExtendPlan, type ExtendPlan } from "../../tasks/task/extend/chain/readExtendPlan.js";
+import { isRotationUnderway } from "../infinite/utils/isRotationUnderway.js";
+import type { OnchainJob } from "../../kit/index.js";
 
 import { OnEvent, type StrategyListener } from "../../client/listener/types.js";
 import {
@@ -10,92 +13,129 @@ import {
   DeploymentDocumentFields,
   DeploymentStatus,
   DeploymentStrategy,
+  type JobsDocument,
   JobState,
   TaskStatus,
   TaskType,
 } from "../../types/index.js";
 
+type InfiniteDeployment = Extract<DeploymentDocument, { strategy: "INFINITE" }>;
+
 /**
- * Reacts to a deployment timeout change for the strategies whose RUNNING jobs
- * outlive a single job (INFINITE rotation, SIMPLE-EXTEND extend chain). The
- * update-timeout route only writes the new timeout; this listener — running on
- * the worker — does the reconciliation.
+ * Reconciles RUNNING jobs when a deployment's `timeout` is updated or unset.
  *
- * For each RUNNING job it works out the job's own delta from its *current
- * on-chain* timeout to the new target (`timeout * 60`), which sidesteps the fact
- * that the change event carries no old value:
+ * Because the on-chain program caps every job at one `market.jobTimeout` of
+ * unworked time, timeout increases can no longer be applied with a single
+ * immediate arbitrary-size delta. Instead this reconciles each running job's
+ * standard EXTEND chain (and, for INFINITE, its proactive rotation LIST):
  *
- *   - delta > 0 → schedule a one-shot EXTEND that adds exactly the delta (bringing
- *     the job to the new timeout without starting/continuing an extend chain), and
- *     push the job's own pending follow-up (rotation LIST / next EXTEND) forward by
- *     the same delta so the job's deadline and its follow-up stay in lockstep.
- *   - delta <= 0 → skip. On-chain jobs can't be shrunk (the program rejects a
- *     non-greater timeout), so a decrease — or an already-longer SIMPLE-EXTEND job
- *     — is left to finish its current lifetime; new / rotated jobs adopt the new
- *     timeout naturally.
+ *   - Extend still needed: ensure a pending EXTEND is due at
+ *     `timeStart + onchain.timeout - buffer` (or shortly, when the job's chain
+ *     state cannot be read, so the EXTEND task re-checks it).
+ *   - Bounded timeout already met: delete any pending EXTEND so the job runs
+ *     out naturally without further extends.
+ *   - INFINITE rotation LIST: removed when `timeout` is unset (extend-forever
+ *     mode), otherwise due `rotation_time` before the job's end.
+ *
+ * A job whose node rejected extensions is left to `handleExtensionRejected`,
+ * which owns its rotation.
  */
 export const deploymentTimeoutUpdate: StrategyListener<DeploymentDocument> = [
   OnEvent.UPDATE,
-  async ({ id, status, timeout }, db) => {
-    const targetSeconds = timeout * 60;
-
+  async (deployment, db) => {
     const runningJobs = await JobsRepository.findAll({
-      deployment: id,
+      deployment: deployment.id,
       state: JobState.RUNNING,
     });
 
-    for (const { job } of runningJobs) {
-      let currentSeconds: number;
-      try {
-        const onchain = await getKit().jobs.get(address(job));
-        currentSeconds = Number(onchain.timeout);
-      } catch {
-        // Best-effort: a job we can't read on-chain is skipped; the next natural
-        // rotation/extend cycle still adopts the new timeout.
-        continue;
+    for (const jobDoc of runningJobs) {
+      const { plan, onchain } = await readExtendPlan(deployment, jobDoc.job);
+      await reconcileExtendTask(db, deployment, jobDoc.job, plan);
+      if (deployment.strategy === DeploymentStrategy.INFINITE) {
+        await reconcileInfiniteRotation(db, deployment, jobDoc, onchain);
       }
-
-      const delta = targetSeconds - currentSeconds;
-      if (delta <= 0) continue;
-
-      // Bump this job to the new timeout. `extend_seconds` marks it one-shot so
-      // onExtendConfirmed does not (re)start an extend chain.
-      await scheduleTask(db, TaskType.EXTEND, id, status, new Date(), {
-        job,
-        extend_seconds: delta,
-      });
-
-      // Push this job's own pending, unsent follow-up forward by the same delta.
-      // `extend_seconds: { $exists: false }` excludes the one-shot just scheduled
-      // above; only the rotation LIST / chain EXTEND (which have no delta) move.
-      const followUps = await TasksRepository.findAll({
-        deploymentId: id,
-        job,
-        status: TaskStatus.PENDING,
-        tx: null,
-        extend_seconds: { $exists: false },
-      });
-      if (followUps.length === 0) continue;
-
-      const deltaMs = delta * 1000;
-      await TasksRepository.collection.bulkWrite(
-        followUps.map((task) => ({
-          updateOne: {
-            filter: { _id: task._id },
-            update: { $set: { due_at: new Date(task.due_at.getTime() + deltaMs) } },
-          },
-        })),
-        { ordered: false },
-      );
     }
   },
   {
     fields: [DeploymentDocumentFields.TIMEOUT],
     filters: {
-      strategy: {
-        $in: [DeploymentStrategy.INFINITE, DeploymentStrategy["SIMPLE-EXTEND"]],
-      },
       status: { $eq: DeploymentStatus.RUNNING },
     },
   },
 ];
+
+async function reconcileExtendTask(
+  db: Db,
+  deployment: DeploymentDocument,
+  job: string,
+  plan: ExtendPlan
+): Promise<void> {
+  if (plan.kind === "rejected") return;
+
+  const pendingExtend = {
+    deploymentId: deployment.id,
+    job,
+    task: TaskType.EXTEND,
+    status: TaskStatus.PENDING,
+  };
+  if (plan.kind === "stop") {
+    await TasksRepository.delete(pendingExtend);
+    return;
+  }
+
+  const { matchedCount } = await TasksRepository.collection.updateOne(
+    { ...pendingExtend, tx: null },
+    { $set: { due_at: plan.at } }
+  );
+  if (matchedCount > 0) return;
+
+  await scheduleTask(db, TaskType.EXTEND, deployment.id, deployment.status, plan.at, {
+    job,
+    idempotent: true,
+  });
+}
+
+async function reconcileInfiniteRotation(
+  db: Db,
+  deployment: InfiniteDeployment,
+  jobDoc: JobsDocument,
+  onchain: OnchainJob | null
+): Promise<void> {
+  if (jobDoc.extension_rejected || onchain?.extensionRejected) return;
+
+  const { job } = jobDoc;
+  const pendingRotation = {
+    deploymentId: deployment.id,
+    job,
+    task: TaskType.LIST,
+    status: TaskStatus.PENDING,
+    tx: null,
+  };
+
+  if (deployment.timeout === undefined) {
+    await TasksRepository.delete(pendingRotation);
+    return;
+  }
+
+  // The chain cannot shorten a job, so a lowered timeout lets it run out the
+  // lifetime already paid for: rotating before that would waste it, and would
+  // replace every older replica at once.
+  const paidMinutes = onchain ? Number(onchain.timeout) / SECONDS_PER_MINUTE : 0;
+  const dueAt = computeRotationDueAt(
+    jobDoc.time_start,
+    Math.max(deployment.timeout, paidMinutes),
+    deployment.rotation_time
+  );
+
+  const { matchedCount } = await TasksRepository.collection.updateOne(
+    { ...pendingRotation, handoff_of: { $exists: false } },
+    { $set: { due_at: dueAt } }
+  );
+  if (matchedCount > 0 || (await isRotationUnderway(deployment, job))) return;
+
+  await scheduleTask(db, TaskType.LIST, deployment.id, deployment.status, dueAt, {
+    job,
+    limit: 1,
+    idempotent: true,
+  });
+}

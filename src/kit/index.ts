@@ -33,3 +33,6 @@ export const getKit = (): NosanaClient => {
   kit = createNosanaClient(config.network, kitOptions);
   return kit;
 };
+
+/** A job account as the kit reads it from the chain. */
+export type OnchainJob = Awaited<ReturnType<NosanaClient["jobs"]["get"]>>;

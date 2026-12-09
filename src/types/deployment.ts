@@ -28,20 +28,30 @@ export type DeploymentDocument =
   | ({
     strategy: "SCHEDULED";
     schedule: string;
+    timeout: number;
+    rotation_time?: never;
+    startup_timeout?: never;
+  } & DeploymentDocumentBase)
+  | ({
+    strategy: "SIMPLE";
+    timeout: number;
+    schedule?: never;
+    rotation_time?: never;
+    startup_timeout?: never;
+  } & DeploymentDocumentBase)
+  | ({
+    strategy: "SIMPLE-EXTEND";
+    timeout?: number;
+    schedule?: never;
     rotation_time?: never;
     startup_timeout?: never;
   } & DeploymentDocumentBase)
   | ({
     strategy: "INFINITE";
+    timeout?: number;
     rotation_time: number;
     schedule?: never;
     startup_timeout?: number;
-  } & DeploymentDocumentBase)
-  | ({
-    strategy: Exclude<DeploymentStrategy, "SCHEDULED">;
-    schedule?: never;
-    rotation_time?: never;
-    startup_timeout?: never;
   } & DeploymentDocumentBase);
 
 export const DeploymentDocumentFields: Record<
@@ -86,7 +96,7 @@ export type DeploymentDocumentBase = {
   name: string;
   status: DeploymentStatus;
   replicas: number;
-  timeout: number;
+  timeout?: number;
   endpoints: Endpoint[];
   active_revision: number;
   confidential: boolean;

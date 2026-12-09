@@ -2,6 +2,7 @@ import type { Db } from "mongodb";
 import { type Market, MarketQueueType } from "@nosana/kit";
 
 import { getKit } from "../../../kit/index.js";
+import { recordMarketJobTimeout } from "../../../kit/marketTimeout.js";
 import { NosanaCollections } from "../../../definitions/collection.js";
 import { checkJobExists, findQueuedJobsByMarket } from "../helpers/index.js";
 
@@ -15,6 +16,7 @@ export async function onMarketUpdate(
 ): Promise<void> {
   const kit = getKit();
   const marketAddress = marketAccount.address.toString();
+  recordMarketJobTimeout(marketAddress, Number(marketAccount.jobTimeout));
   const jobsCollection = db.collection<JobsDocument>(NosanaCollections.JOBS);
 
   const queuedJobsFromDB = await findQueuedJobsByMarket(db, marketAddress);

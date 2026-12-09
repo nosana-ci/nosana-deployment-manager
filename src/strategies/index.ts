@@ -7,6 +7,8 @@ import {
   deploymentStatusStoppingUpdate,
   deploymentTimeoutUpdate,
   jobEndpointStatusUpdate,
+  jobExtensionRejectedUpdate,
+  jobRunningExtendUpdate,
   jobRunningOutdatedRevisionUpdate,
 } from "./all/index.js";
 import {
@@ -14,7 +16,6 @@ import {
   infiniteJobStateCompletedOrStopUpdate,
 } from "./infinite/index.js";
 import { deploymentScheduleUpdate } from "./scheduled/index.js";
-import { simpleExtendedJobRunningUpdate } from "./simple-extended/index.js";
 
 import type { StrategyListener } from "../client/listener/types.js";
 import type { DeploymentDocument, JobsDocument } from "../types/index.js";
@@ -39,8 +40,9 @@ export const strategyListeners: StrategyListeners = {
   jobs: [
     jobAllActiveJobsStop,
     jobEndpointStatusUpdate,
-    simpleExtendedJobRunningUpdate,
+    jobRunningExtendUpdate,
     jobRunningOutdatedRevisionUpdate,
+    jobExtensionRejectedUpdate,
     infiniteJobRunningUpdate,
     infiniteJobStateCompletedOrStopUpdate,
   ],

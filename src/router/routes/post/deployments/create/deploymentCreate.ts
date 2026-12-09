@@ -1,7 +1,7 @@
 import { withTransaction } from "../../../../../repositories/index.js";
 import typia from "typia";
 import { RouteHandler } from "fastify";
-import { DeploymentStatus, DeploymentStrategy, type JobDefinition } from "@nosana/kit";
+import { DeploymentStatus } from "@nosana/kit";
 
 import { ErrorMessages } from "../../../../../errors/index.js";
 import { encryptWithKey } from "../../../../../vault/encrypt.js";
@@ -10,9 +10,9 @@ import { getOrCreateVault, storeVaultDocument, VaultNotFoundError } from "../../
 
 import {
   createDeployment,
-  hasExposedPorts,
   startDeploymentUpdate,
 } from "./deploymentCreate.factory.js";
+import { deploymentCreateBodyError } from "./deploymentCreateBodyError.js";
 
 import type {
   DeploymentCreateBody,
@@ -39,21 +39,10 @@ export const deploymentCreateHandler: RouteHandler<{
       return;
     }
 
-    if (req.body.strategy === DeploymentStrategy.INFINITE) {
-      if (req.body.timeout < 60) {
-        res.status(400).send({ error: ErrorMessages.deployments.INVALID_TIMEOUT });
-        return;
-      }
-
-      if (req.body.rotation_time && req.body.rotation_time >= req.body.timeout - 10) {
-        res.status(400).send({ error: ErrorMessages.deployments.INVALID_ROTATION_TIME });
-        return;
-      }
-
-      if (req.body.startup_timeout && !hasExposedPorts(req.body.job_definition as JobDefinition)) {
-        res.status(400).send({ error: ErrorMessages.deployments.STARTUP_TIMEOUT_WITHOUT_ENDPOINTS });
-        return;
-      }
+    const bodyError = deploymentCreateBodyError(req.body);
+    if (bodyError) {
+      res.status(400).send({ error: bodyError });
+      return;
     }
 
     let vault = req.body.vault

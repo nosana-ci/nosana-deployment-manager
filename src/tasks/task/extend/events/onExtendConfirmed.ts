@@ -1,7 +1,8 @@
 import type { Db } from "mongodb";
 
 import { scheduleTask } from "../../../scheduleTask.js";
-import { getNextExtendTime } from "../../../utils/index.js";
+import { handleTaskExtensionRejected } from "../rejection/handleTaskExtensionRejected.js";
+import { readExtendPlan } from "../chain/readExtendPlan.js";
 
 import { TaskType } from "../../../../types/index.js";
 import type { EventsCollection, OutstandingTasksDocument } from "../../../../types/index.js";
@@ -15,23 +16,20 @@ export async function onExtendConfirmed(
 ) {
   // A tx-less confirmation is a terminal no-op: the job has already settled
   // (stopped/completed), so the CM extended nothing. End the cycle here — do NOT
-  // reschedule — otherwise a dead job would no-op-and-reschedule forever. (Before
-  // the kit's terminal-no-op change this surfaced as a NOT_EXTENDABLE error, which
-  // also stopped the cycle.)
+  // reschedule — otherwise a dead job would no-op-and-reschedule forever.
   if (!signature) return;
 
-  // A one-shot re-alignment extend (delta bump for a changed deployment timeout)
-  // must not reschedule — it would start an extend chain on a strategy that has
-  // none (INFINITE) or double-chain SIMPLE-EXTEND. Log the success and stop.
-  if (task.extend_seconds != null) {
-    await events.insertOne({
-      deploymentId: task.deploymentId,
-      category: "Deployment",
-      type: "JOB_EXTEND_SUCCESSFUL",
-      message: `Successfully extended job - TX ${signature}`,
-      tx: signature,
-      created_at: new Date(),
-    });
+  // Self-custody marks the unit CONFIRMED before calling this handler, so a
+  // throw here would not re-run on reclaim: `readExtendPlan` never throws on a
+  // failed chain read, it plans a short re-check instead.
+  const { plan } = await readExtendPlan(task.deployment, job);
+
+  // The node rejected further extensions while the job still needs them: rotate
+  // now (INFINITE), since nothing else will once this chain ends.
+  if (plan.kind === "rejected") await handleTaskExtensionRejected(db, task);
+
+  if (plan.kind !== "due") {
+    await logExtendSuccess(events, task.deploymentId, signature);
     return;
   }
 
@@ -45,14 +43,22 @@ export async function onExtendConfirmed(
     TaskType.EXTEND,
     task.deploymentId,
     task.deployment.status,
-    getNextExtendTime(task.deployment.timeout, false),
+    plan.at,
     { job, idempotent: true }
   );
 
   if (!scheduled) return;
 
+  await logExtendSuccess(events, task.deploymentId, signature);
+}
+
+async function logExtendSuccess(
+  events: EventsCollection,
+  deploymentId: string,
+  signature: string
+): Promise<void> {
   await events.insertOne({
-    deploymentId: task.deploymentId,
+    deploymentId,
     category: "Deployment",
     type: "JOB_EXTEND_SUCCESSFUL",
     message: `Successfully extended job - TX ${signature}`,

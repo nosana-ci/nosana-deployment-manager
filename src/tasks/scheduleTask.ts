@@ -9,12 +9,6 @@ type ScheduleTaskOptions = {
   active_revision?: number;
   limit?: number;
   job?: string;
-  /**
-   * One-shot EXTEND amount in seconds (see `TaskDocument.extend_seconds`). Set by
-   * deploymentTimeoutUpdate to bump a running job to an increased timeout without
-   * kicking off / continuing an extend chain.
-   */
-  extend_seconds?: number;
   /** Why the task was scheduled (see `TaskReason`); part of the idempotency key. */
   reason?: TaskReason;
   /**
@@ -51,7 +45,6 @@ export async function scheduleTask(
     active_revision,
     limit,
     job,
-    extend_seconds,
     reason,
     idempotent,
     handoff_of,
@@ -81,7 +74,6 @@ export async function scheduleTask(
     ...(reason !== undefined && { reason }),
     ...(limit !== undefined && { limit }),
     ...(job !== undefined && { job }),
-    ...(extend_seconds !== undefined && { extend_seconds }),
     ...(handoff_of && { handoff_of }),
     created_at: new Date(),
     status: TaskStatus.PENDING,
@@ -93,9 +85,6 @@ export async function scheduleTask(
     // At most one PENDING task per intent (task, deployment, reason, job,
     // limit, revision, run): a re-schedule while one is still queued is a no-op, so a
     // reclaimed confirm or a duplicate change event can't double-queue.
-    // One-shot delta extends (`extend_seconds` set) are never matched, so a
-    // pending re-alignment extend never dedups against — or blocks — the regular
-    // EXTEND chain for the same (deployment, job).
     const { upsertedCount } = await tasks.updateOne(
       handoff_of
         ? { deploymentId, handoff_of }
@@ -108,7 +97,6 @@ export async function scheduleTask(
             limit: limit ?? { $exists: false },
             active_revision: active_revision ?? { $exists: false },
             run: run ?? { $exists: false },
-            extend_seconds: { $exists: false },
           },
       { $setOnInsert: doc },
       { upsert: true }

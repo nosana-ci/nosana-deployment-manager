@@ -18,7 +18,7 @@ export async function onJobUpdate(
   jobData: Job
 ): Promise<void> {
   const jobsCollection = db.collection<JobsDocument>(NosanaCollections.JOBS);
-  const { address, node, state, timeStart, timeEnd } = jobData;
+  const { address, node, state, timeStart, timeEnd, extensionRejected } = jobData;
 
   await jobsCollection.updateOne(
     {
@@ -34,6 +34,7 @@ export async function onJobUpdate(
         // On-chain timeEnd stays 0 until the job actually ends — leave the doc
         // field absent rather than storing a bogus epoch-0 stamp.
         ...(Number(timeEnd) ? { time_end: Number(timeEnd) } : {}),
+        ...(extensionRejected ? { extension_rejected: true } : {}),
       },
     },
     { upsert: false }

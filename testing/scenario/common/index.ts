@@ -12,11 +12,16 @@ export * from "./deployment/stopDeployment.js";
 export * from "./deployment/deleteDeployment.js";
 export * from "./deployment/waitForTaskComplete.js";
 export * from "./deployment/waitForDeploymentStatus.js";
+export * from "./deployment/checkNoDeploymentEvent.js";
 
 // Job actions
 export * from "./jobs/checkJobsTimeout.js";
 export * from "./jobs/joinMarketQueue.js";
 export * from "./jobs/waitForJobState.js";
+export * from "./jobs/waitForJobTimeout.js";
+
+// Market actions
+export * from "./market/setMarketJobTimeout.js";
 
 // Host-manager (mock) actions
 export * from "./hostManager/planReservations.js";

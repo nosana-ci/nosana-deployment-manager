@@ -77,3 +77,21 @@ describe("deploymentCreateValidation job definition", () => {
     expect(message).toContain("job_definition.ops[0].args: expected (ContainerRun | VmRunArgs)");
   });
 });
+
+describe("deploymentCreateValidation optional timeout", () => {
+  const withoutTimeout = (strategy: string, extra: Record<string, unknown> = {}) => {
+    const b = body({ strategy, ...extra }) as Record<string, unknown>;
+    delete b.timeout;
+    return b;
+  };
+
+  it("allows omitting timeout for INFINITE and SIMPLE-EXTEND", () => {
+    expect(validate(withoutTimeout("INFINITE")).error).toBeUndefined();
+    expect(validate(withoutTimeout("SIMPLE-EXTEND")).error).toBeUndefined();
+  });
+
+  it("requires timeout for SIMPLE and SCHEDULED", () => {
+    expect(validate(withoutTimeout("SIMPLE")).error).toBeInstanceOf(Error);
+    expect(validate(withoutTimeout("SCHEDULED", { schedule: "0 * * * *" })).error).toBeInstanceOf(Error);
+  });
+});

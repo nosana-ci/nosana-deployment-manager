@@ -108,9 +108,9 @@ describe("deploymentTimeoutUpdate — extend chain", () => {
   it("schedules a standard EXTEND when the timeout increases past market max", async () => {
     await handler(makeDeployment({ timeout: 180 }), db);
 
-    // TIME_START + 3600 - 300 (5m buffer for a 60m period)
+    // TIME_START + 3600 - 1200 (20m INFINITE buffer)
     expect(extendScheduled()).toEqual([
-      [db, TaskType.EXTEND, "dep-1", DeploymentStatus.RUNNING, new Date((TIME_START + 3300) * 1000), { job: "j1", idempotent: true }],
+      [db, TaskType.EXTEND, "dep-1", DeploymentStatus.RUNNING, new Date((TIME_START + 2400) * 1000), { job: "j1", idempotent: true }],
     ]);
   });
 
@@ -121,7 +121,7 @@ describe("deploymentTimeoutUpdate — extend chain", () => {
 
     expect(tasksUpdateOne).toHaveBeenCalledWith(
       { deploymentId: "dep-1", job: "j1", task: TaskType.EXTEND, status: TaskStatus.PENDING, tx: null },
-      { $set: { due_at: new Date((TIME_START + 3300) * 1000) } }
+      { $set: { due_at: new Date((TIME_START + 2400) * 1000) } }
     );
     expect(extendScheduled()).toEqual([]);
   });
@@ -183,7 +183,7 @@ describe("deploymentTimeoutUpdate — INFINITE rotation", () => {
     );
   });
 
-  it("schedules a rotation LIST when the job has none", async () => {
+  it("schedules a rotation LIST when the job has none (switching from extend-forever)", async () => {
     await handler(makeDeployment({ timeout: 180 }), db);
 
     expect(rotationScheduled()).toEqual([
@@ -220,5 +220,28 @@ describe("deploymentTimeoutUpdate — INFINITE rotation", () => {
     await handler(makeDeployment({ timeout: 180, replicas: 1 }), db);
 
     expect(rotationScheduled()).toEqual([]);
+  });
+
+  it("drops the pending rotation LIST and schedules EXTEND when timeout is unset", async () => {
+    await handler(makeDeployment({ timeout: undefined }), db);
+
+    expect(extendScheduled()).toHaveLength(1);
+    expect(tasksDelete).toHaveBeenCalledWith({
+      deploymentId: "dep-1",
+      job: "j1",
+      task: TaskType.LIST,
+      status: TaskStatus.PENDING,
+      tx: null,
+    });
+  });
+
+  it("leaves a job whose node rejected extensions to rejection handling", async () => {
+    jobsFindAll.mockResolvedValueOnce([runningJob({ extension_rejected: true })]);
+    jobsGet.mockResolvedValueOnce(onchainJob(3600, { extensionRejected: true }));
+
+    await handler(makeDeployment({ timeout: undefined }), db);
+
+    expect(scheduleTask).not.toHaveBeenCalled();
+    expect(tasksDelete).not.toHaveBeenCalled();
   });
 });

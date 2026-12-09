@@ -221,7 +221,7 @@ function toReservation({ nodes, holdExpiresAt }: Pick<ReservationRequestResponse
  */
 export async function attachClampedNodeTimeouts(
   nodes: ReservedNode[],
-  deploymentTimeoutMinutes: number
+  deploymentTimeoutMinutes: number | undefined
 ): Promise<boolean> {
   const markets = [...new Set(nodes.map((n) => n.market))];
   const marketTimeouts = new Map(

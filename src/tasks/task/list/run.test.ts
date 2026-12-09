@@ -1130,6 +1130,18 @@ describe("runListTask queue listing (deployment with a market)", () => {
       expect(result.outcome).toBe("COMPLETED");
     });
 
+    it("uses the market's on-chain jobTimeout when deployment timeout is omitted", async () => {
+      getMarketJobTimeout.mockResolvedValueOnce(2400);
+      reconcileFresh({ confirmed: 1, errored: 0, aborted: false, retry: false });
+      const task = makeTask({ target_count: 1, ipfs_definition_hash: "Qm", replicas: 1, market: "m", timeout: undefined });
+
+      const result = await runListTask(db, task, signal());
+
+      expect(tasksUpdateOne).toHaveBeenCalledWith({ _id: task._id }, { $set: { timeout_seconds: 2400 } });
+      expect(spawnedWorkerData()).toEqual([expect.objectContaining({ timeoutSeconds: 2400 })]);
+      expect(result.outcome).toBe("COMPLETED");
+    });
+
     it("once no longer wanted, re-sends the batch it posted (same key, same target) to record what landed", async () => {
       checkTaskWanted.mockResolvedValue(false);
       reconcileFresh({ confirmed: 2, errored: 0, aborted: false, retry: false });

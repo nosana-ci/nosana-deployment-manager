@@ -8,6 +8,9 @@ import { computeAndFreezeDelta, type ExtendDelta } from "./computeAndFreezeDelta
 
 import type { OutstandingTasksDocument, TasksCollection } from "../../../types/index.js";
 
+/** What an EXTEND task should do with its job: an extend delta, or a reason not to sign one. */
+export type ResolvedExtend = ExtendDelta | { kind: "rejected" };
+
 /**
  * Resolve the extend delta (in seconds) for the task's job against its current
  * on-chain state, reusing the delta a prior attempt froze.
@@ -15,7 +18,7 @@ import type { OutstandingTasksDocument, TasksCollection } from "../../../types/i
 export async function resolveExtendSeconds(
   task: OutstandingTasksDocument,
   tasks: TasksCollection
-): Promise<ExtendDelta> {
+): Promise<ResolvedExtend> {
   if (!task.job) return { kind: "error", message: "No job specified for extension." };
 
   let onchain: OnchainJob;
@@ -29,6 +32,7 @@ export async function resolveExtendSeconds(
   // timeout was decreased while the task was retrying).
   const state = classifyJobForExtend(task.deployment, onchain);
   if (state === "settled" || state === "target_met") return { kind: "done" };
+  if (state === "rejected") return { kind: "rejected" };
   // Only running jobs have a RunAccount and can be extended on-chain.
   if (state === "queued") return { kind: "defer", dueAt: deferredDueAt(new Date()) };
 

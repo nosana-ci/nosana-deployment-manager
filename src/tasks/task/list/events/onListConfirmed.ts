@@ -74,6 +74,7 @@ export async function onListConfirmed(
             time_start: Number(onchain.timeStart),
             node: guardAgainstDefaultNodeAddress(onchain.node),
             updated_at: new Date(),
+            ...(onchain.extensionRejected ? { extension_rejected: true } : {}),
           },
         }
       );

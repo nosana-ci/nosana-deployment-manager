@@ -125,4 +125,17 @@ describe('selectJobsToStop', () => {
 
     expect(ids(result)).toEqual(['queue-old', 'queue-new', 'run-old', 'run-new']);
   });
+
+  it('prefers extension_rejected jobs ahead of healthy siblings and queued jobs (even with newer updated_at)', () => {
+    const jobs = [
+      job('healthy-oldest', JobState.RUNNING, 100),
+      job('healthy-newer', JobState.RUNNING, 200),
+      { ...job('rejected-newest', JobState.RUNNING, 999), extension_rejected: true },
+      job('queued-replacement', JobState.QUEUED, 500),
+    ];
+
+    const result = selectJobsToStop(jobs, { limit: 1 });
+
+    expect(ids(result)).toEqual(['rejected-newest']);
+  });
 });

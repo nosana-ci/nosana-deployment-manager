@@ -33,8 +33,8 @@ import { createSimulatedChain, minutes } from "./simulatedChain.js";
 
 export type ScenarioOptions = {
   strategy: DeploymentStrategy;
-  /** The deployment's timeout in minutes. */
-  timeout: number;
+  /** The deployment's timeout in minutes; omitted for an open-ended deployment. */
+  timeout?: number;
   /** INFINITE only: minutes before the timeout that a replacement is listed. */
   rotationTime?: number;
   /** The market's on-chain `jobTimeout`, in seconds. */
@@ -97,7 +97,7 @@ export function createScenario(options: ScenarioOptions) {
         name: "scenario",
         status: DeploymentStatus.RUNNING,
         strategy: options.strategy,
-        timeout: options.timeout,
+        ...(options.timeout !== undefined && { timeout: options.timeout }),
         ...(options.rotationTime !== undefined && { rotation_time: options.rotationTime }),
         replicas: 1,
         market,

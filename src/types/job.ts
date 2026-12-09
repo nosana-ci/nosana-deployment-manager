@@ -26,6 +26,7 @@ export const JobsDocumentFields: Record<Uppercase<keyof JobsDocument>, keyof Job
   TIME_START: "time_start",
   TIME_END: "time_end",
   STARTUP_DEADLINE: "startup_deadline",
+  EXTENSION_REJECTED: "extension_rejected",
   CREATED_AT: "created_at",
   UPDATED_AT: "updated_at",
 };
@@ -41,6 +42,7 @@ export type JobsDocument = {
   time_start: number;
   time_end?: number;
   startup_deadline?: Date;
+  extension_rejected?: boolean;
   created_at: Date;
   updated_at: Date;
 };

@@ -38,7 +38,7 @@ try {
   const { kit, useNosanaApiKey, task, taskId, timeoutSeconds, count = 0, startUnit = 0, target, nodes } =
     await prepareWorker<WorkerData>(workerData);
   const fallbackTimeoutSeconds =
-    timeoutSeconds ?? task.timeout_seconds ?? task.deployment.timeout * 60;
+    timeoutSeconds ?? task.timeout_seconds ?? (task.deployment.timeout != null ? task.deployment.timeout * 60 : undefined);
 
   // Resolved + frozen by the parent before the worker is spawned (see
   // resolveDefinitionHash.ts): the shared confidential placeholder pin for a

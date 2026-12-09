@@ -328,6 +328,19 @@ describe('infiniteJobRunningUpdate', () => {
           { job: testJob, limit: 1, idempotent: true }
         );
       });
+
+      it('does NOT schedule a proactive rotation LIST when timeout is omitted (extend-forever mode)', async () => {
+        mockFindOne.mockResolvedValue({
+          ...baseDeployment,
+          strategy: DeploymentStrategy.INFINITE,
+          timeout: undefined,
+        });
+        mockCountDocuments.mockResolvedValue(2);
+
+        await handler(mockJobDocument, mockDb);
+
+        expect(scheduleTask).not.toHaveBeenCalled();
+      });
     });
   });
 });

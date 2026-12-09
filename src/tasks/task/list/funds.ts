@@ -81,7 +81,7 @@ type PricedMarket = HostManagerMarket & { timeoutSeconds: number };
  */
 async function resolveMarketTimeouts(
   markets: HostManagerMarket[],
-  deploymentTimeoutMinutes: number
+  deploymentTimeoutMinutes: number | undefined
 ): Promise<PricedMarket[]> {
   return Promise.all(
     markets.map(async (listed) => ({
@@ -98,7 +98,7 @@ async function checkCredits(
   apiKey: string,
   markets: HostManagerMarket[],
   count: number,
-  deploymentTimeoutMinutes: number
+  deploymentTimeoutMinutes: number | undefined
 ): Promise<FundsCheck | null> {
   if (markets.some((listed) => listed.type !== PREMIUM)) {
     return { kind: "fatal", error: "Credit-based jobs are only allowed on premium markets" };
@@ -148,7 +148,7 @@ async function checkVault(
   vault: string,
   markets: HostManagerMarket[],
   count: number,
-  deploymentTimeoutMinutes: number
+  deploymentTimeoutMinutes: number | undefined
 ): Promise<FundsCheck | null> {
   const priced = await resolveMarketTimeouts(
     markets.filter((listed) => listed.nos_reward_per_second !== null && listed.nos_reward_per_second > 0),

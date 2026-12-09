@@ -6,6 +6,7 @@ import { scheduleTask } from "../../scheduleTask.js";
 import { LIST_IN_FLIGHT } from "../../queue/wanted/index.js";
 import { orchestrateUnits, OrchestrateHandlers } from "../../execution/orchestrate/index.js";
 import { selectJobsToStop } from "./selectJobsToStop.js";
+import { countRevisionStragglers, planRevisionDelist, revisionChangeOf } from "./revisionDelist.js";
 import { onStopConfirmed, onStopError, onStopExit } from "./events/index.js";
 import {
   RetrySignal,
@@ -34,13 +35,14 @@ export async function runStopTask(
   const events = getRepository("events").collection;
 
   // A STOP without a limit or a job retires a whole scope until it is empty:
-  // every active job (a full stop), or every job of another revision (a
-  // revision stop, `active_revision` set). A full stop also drops the
+  // every active job (a full stop), or the jobs a revision change delists (a
+  // revision delist, `active_revision` set). A full stop also drops the
   // deployment's other pending tasks so a queued LIST/EXTEND does not undo it,
   // sparing a LIST in flight, which drains to record what landed. A revision
-  // stop touches no task: a LIST of a superseded revision is dropped when due.
+  // delist touches no task.
   const retiresScope = !task.limit && !task.job;
-  if (retiresScope && !task.active_revision) {
+  const revisionChange = revisionChangeOf(task);
+  if (retiresScope && !revisionChange) {
     await getRepository("tasks").delete({
       deploymentId: task.deploymentId,
       task: { $ne: TaskType.STOP },
@@ -77,11 +79,9 @@ export async function runStopTask(
   // job that ends between attempts never fails the batch.
   let stopTargets = task.stop_targets;
   if (stopTargets == null) {
-    stopTargets = selectJobsToStop(task.jobs, {
-      limit: task.limit,
-      activeRevision: task.active_revision,
-      job: task.job,
-    }).map(({ job }) => job);
+    stopTargets = revisionChange
+      ? await planRevisionDelist(db, task, revisionChange)
+      : selectJobsToStop(task.jobs, { limit: task.limit, job: task.job }).map(({ job }) => job);
     await tasks.updateOne({ _id: task._id }, { $set: { stop_targets: stopTargets } });
   }
 
@@ -123,20 +123,20 @@ export async function runStopTask(
   // still draining may record more; either reschedules the stop (idempotently,
   // once the drain is due) to sweep them. `jobAllActiveJobsStop` then flips a
   // stopping deployment to STOPPED once the count hits zero. Bounded: nothing
-  // new is listed once the deployment stops or the revision is superseded, so
-  // stragglers come only from lists already in flight. Excluding the frozen
-  // targets avoids looping on just-stopped jobs whose DB state still lags
-  // behind the on-chain settle. A revision stop's scope is the other
-  // revisions, so the new revision's jobs and lists never count.
+  // new is listed once the deployment stops, and a revision delist's scope is
+  // the never-started jobs of older revisions, which only a LIST already in
+  // flight on one can add. Excluding the frozen targets avoids looping on
+  // just-stopped jobs whose DB state still lags behind the on-chain settle.
   if (retiresScope) {
-    const otherRevisions = task.active_revision ? { $ne: task.active_revision } : undefined;
+    const otherRevisions = revisionChange ? { $ne: revisionChange.active_revision } : undefined;
     const [stragglers, draining] = await Promise.all([
-      jobsCollection.countDocuments({
-        deployment: task.deploymentId,
-        state: { $in: [JobState.QUEUED, JobState.RUNNING] },
-        job: { $nin: stopTargets },
-        ...(otherRevisions && { revision: otherRevisions }),
-      }),
+      revisionChange
+        ? countRevisionStragglers(task, revisionChange, stopTargets)
+        : jobsCollection.countDocuments({
+          deployment: task.deploymentId,
+          state: { $in: [JobState.QUEUED, JobState.RUNNING] },
+          job: { $nin: stopTargets },
+        }),
       tasks.findOne(
         { deploymentId: task.deploymentId, $or: LIST_IN_FLIGHT, ...(otherRevisions && { active_revision: otherRevisions }) },
         { sort: { due_at: 1 }, projection: { due_at: 1 } }
@@ -145,8 +145,8 @@ export async function runStopTask(
     if (stragglers > 0 || draining) {
       const due = new Date(Math.max(Date.now(), draining?.due_at.getTime() ?? 0));
       await scheduleTask(db, TaskType.STOP, task.deploymentId, task.deployment.status, due, {
-        active_revision: task.active_revision || undefined,
-        reason: task.active_revision ? "revision" : "stop",
+        active_revision: revisionChange?.active_revision,
+        reason: revisionChange ? "revision" : "stop",
         idempotent: true,
       });
     }

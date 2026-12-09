@@ -30,10 +30,11 @@ describe("onListExit", () => {
     expect(insertOne).toHaveBeenCalledWith(expect.objectContaining({ task: "LIST", deploymentId: "dep-1" }));
   });
 
-  it("the next firing lists the same revision in the same run", async () => {
+  it("the next firing belongs to the same run, and lists the revision active when it fires", async () => {
     await onListExit(scheduledTask({ active_revision: 3, run: 2 }));
 
-    expect(insertOne).toHaveBeenCalledWith(expect.objectContaining({ active_revision: 3, run: 2 }));
+    expect(insertOne).toHaveBeenCalledWith(expect.objectContaining({ run: 2 }));
+    expect(insertOne.mock.calls[0][0]).not.toHaveProperty("active_revision");
   });
 
   it("does not for a hand-off: its source task already did", async () => {

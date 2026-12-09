@@ -30,9 +30,9 @@ Constant labels on every metric:
 
 \* In `worker` mode, HTTP metrics are recorded on the health server (`:3000`), not the main API server.
 
-`task_type` values: `LIST`, `EXTEND`, `STOP`
+`task_type` values: `LIST`, `EXTEND`, `STOP`, `UPDATE`
 `outcome` values: `successful`, `failed`, `timed_out`
-`action` values: `listed`, `extended`, `stopped`
+`action` values: `listed`, `extended`, `stopped`, `updated`
 
 ### Local scrape
 
@@ -156,7 +156,7 @@ curl -X GET http://localhost:3001/deployments \
 - `POST /deployments/:deployment/stop` - Stop a deployment
 - `POST /deployments/:deployment/duplicate` - Duplicate a deployment into a new DRAFT (same configuration, the active revision as revision 1); optional body `{ "name": "...", "autostart": true }` names it (default "<source name> (copy)") and starts it immediately
 - `POST /deployments/:deployment/create-revision` - Create a new revision
-- `PATCH /deployments/:deployment/update-active-revision` - Update active revision
+- `PATCH /deployments/:deployment/update-active-revision` - Update active revision; running jobs are sent the new definition and run it in place, keeping their node and schedule, and a public deployment's jobs no node has started yet are relisted on it
 - `PATCH /deployments/:deployment/update-market` - Change the market; a RUNNING deployment's jobs are stopped and relisted on the new one
 - `PATCH /deployments/:deployment/update-replica-count` - Update replica count
 - `PATCH /deployments/:deployment/update-schedule` - Update schedule

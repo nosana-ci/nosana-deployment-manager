@@ -28,7 +28,7 @@ beforeEach(() => {
   insertOne.mockReset().mockResolvedValue({ acknowledged: true });
   updateOne.mockReset().mockResolvedValue({ upsertedCount: 1 });
   deploymentsUpdateOne.mockReset().mockResolvedValue({});
-  deploymentsFindOne.mockReset().mockResolvedValue({ active_revision: 7, run: 3 });
+  deploymentsFindOne.mockReset().mockResolvedValue({ run: 3 });
 });
 
 describe("scheduleTask", () => {
@@ -49,26 +49,19 @@ describe("scheduleTask", () => {
     expect(doc).not.toHaveProperty("active_revision");
     expect(doc).not.toHaveProperty("extend_seconds");
     expect(doc).not.toHaveProperty("run");
-    expect(deploymentsFindOne).not.toHaveBeenCalled(); // only a LIST takes a revision and a run
+    expect(deploymentsFindOne).not.toHaveBeenCalled(); // only a LIST takes a run
   });
 
-  it("a LIST without a revision lists the deployment's active one, in its current run", async () => {
+  it("a LIST is stamped with the deployment's current run, and no revision: it fixes one when it first runs", async () => {
     await scheduleTask(db, TaskType.LIST, "dep-1", DeploymentStatus.RUNNING, new Date(0), { limit: 1 });
 
-    expect(deploymentsFindOne).toHaveBeenCalledWith({ id: "dep-1" }, { projection: { active_revision: 1, run: 1 } });
-    expect(insertOne).toHaveBeenCalledWith(
-      expect.objectContaining({ task: TaskType.LIST, limit: 1, active_revision: 7, run: 3 })
-    );
-  });
-
-  it("a LIST keeps the revision its caller names, and is stamped with the current run", async () => {
-    await scheduleTask(db, TaskType.LIST, "dep-1", DeploymentStatus.RUNNING, new Date(0), { active_revision: 3 });
-
-    expect(insertOne).toHaveBeenCalledWith(expect.objectContaining({ active_revision: 3, run: 3 }));
+    expect(deploymentsFindOne).toHaveBeenCalledWith({ id: "dep-1" }, { projection: { run: 1 } });
+    expect(insertOne).toHaveBeenCalledWith(expect.objectContaining({ task: TaskType.LIST, limit: 1, run: 3 }));
+    expect(insertOne.mock.calls[0][0]).not.toHaveProperty("active_revision");
   });
 
   it("a LIST of a deployment never started since runs were counted carries no run", async () => {
-    deploymentsFindOne.mockResolvedValue({ active_revision: 7 });
+    deploymentsFindOne.mockResolvedValue({});
 
     await scheduleTask(db, TaskType.LIST, "dep-1", DeploymentStatus.RUNNING);
 
@@ -79,7 +72,7 @@ describe("scheduleTask", () => {
     await scheduleTask(db, TaskType.LIST, "dep-1", DeploymentStatus.RUNNING, new Date(0), { limit: 2, reason: "refill", idempotent: true });
 
     expect(updateOne).toHaveBeenCalledWith(
-      expect.objectContaining({ task: TaskType.LIST, limit: 2, active_revision: 7, run: 3 }),
+      expect.objectContaining({ task: TaskType.LIST, limit: 2, active_revision: { $exists: false }, run: 3 }),
       expect.anything(),
       expect.anything()
     );
@@ -126,7 +119,7 @@ describe("scheduleTask", () => {
     );
   });
 
-  it("idempotent: a revision swap's tasks are keyed on the revision, so a duplicate event queues nothing", async () => {
+  it("idempotent: a revision change's delist is keyed on the revision, so a duplicate event queues nothing", async () => {
     updateOne.mockResolvedValueOnce({ upsertedCount: 0 });
 
     const created = await scheduleTask(db, TaskType.STOP, "dep-1", DeploymentStatus.RUNNING, new Date(0), {

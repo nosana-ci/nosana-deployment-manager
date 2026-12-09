@@ -13,7 +13,7 @@ import { DeploymentDocument, DeploymentStatus, type JobsDocument, JobsDocumentFi
  * flips the deployment to STOPPED once no active job is left.
  *
  * A RUNNING deployment with a LIST still queued or in flight is NOT flipped:
- * replacements are on their way (a market swap, a revision swap, an upscale)
+ * replacements are on their way (a market swap, a revision change's relist, an upscale)
  * and would otherwise land in a deployment already marked STOPPED. Only
  * RUNNING is guarded — a STOPPING deployment swept its lists in the STOP
  * task's housekeeping, and must still settle to STOPPED.

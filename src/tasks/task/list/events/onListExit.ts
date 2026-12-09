@@ -24,9 +24,8 @@ export async function onListExit(task: OutstandingTasksDocument) {
       due_at: getNextTaskTime(schedule, task.due_at),
       deploymentId: task.deploymentId,
       tx: undefined,
-      // The next firing lists the same revision in the same run; a swap or a
-      // restart supersedes it with a chain of its own.
-      ...(task.active_revision !== undefined && { active_revision: task.active_revision }),
+      // The next firing belongs to the same run (a restart supersedes it with
+      // a chain of its own) and lists the revision active when it fires.
       ...(task.run !== undefined && { run: task.run }),
       created_at: new Date(),
       status: TaskStatus.PENDING,

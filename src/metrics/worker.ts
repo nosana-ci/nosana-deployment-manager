@@ -1,10 +1,12 @@
 import { Counter, Gauge, Histogram } from "prom-client";
 
+import { TaskType } from "../types/index.js";
+
 import type { RegistryHandle } from "./registry.js";
 
-/** The three task types processed by the deployment-manager worker. */
-export const WORKER_TASK_TYPES = ["LIST", "EXTEND", "STOP"] as const;
-export type WorkerTaskType = (typeof WORKER_TASK_TYPES)[number];
+/** The task types processed by the deployment-manager worker. */
+export const WORKER_TASK_TYPES = Object.values(TaskType);
+export type WorkerTaskType = TaskType;
 
 /** The possible outcomes of a completed worker task. */
 export const WORKER_OUTCOMES = ["successful", "failed", "timed_out"] as const;

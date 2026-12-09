@@ -9,6 +9,7 @@ export type Stats = {
     listed: number,
     extended: number,
     stopped: number,
+    updated: number,
   }
   tasks: {
     in_progress: number;
@@ -29,7 +30,8 @@ export function initStats(): void {
     jobs: {
       listed: 0,
       extended: 0,
-      stopped: 0
+      stopped: 0,
+      updated: 0
     },
     tasks: {
       in_progress: 0,
@@ -99,6 +101,9 @@ export function removeTaskStat(taskId: ObjectId, successCount: number, reason: T
         break;
       case TaskType.STOP:
         stats.jobs.stopped += successCount;
+        break;
+      case TaskType.UPDATE:
+        stats.jobs.updated += successCount;
         break;
     }
 

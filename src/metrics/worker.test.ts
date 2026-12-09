@@ -131,7 +131,7 @@ describe("makeWorkerMetrics", () => {
     ).not.toThrow();
   });
 
-  it("all three task types are handled", async () => {
+  it("every task type is handled", async () => {
     const handle = createRegistry("worker");
     const workerMetrics = makeWorkerMetrics(handle);
 

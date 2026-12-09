@@ -219,14 +219,13 @@ describe('infiniteJobStateCompletedOrStopUpdate', () => {
         );
       });
 
-      it('should count only QUEUED and RUNNING jobs', async () => {
+      it('should count only QUEUED and RUNNING jobs, of every revision', async () => {
         mockedJobsCount.mockResolvedValue(2);
 
         await handler(mockJobDocument, mockDb);
 
         expect(mockedJobsCount).toHaveBeenCalledWith({
           deployment: testJobDeployment,
-          revision: 1,
           state: {
             $in: [JobState.QUEUED, JobState.RUNNING],
           },
@@ -292,25 +291,39 @@ describe('infiniteJobStateCompletedOrStopUpdate', () => {
   });
 
   describe('a job of an older revision', () => {
+    // Never started by a node: what a revision change delists on a public deployment.
+    const neverStarted: JobsDocument = { ...mockJobDocument, state: JobState.STOPPED, time_start: 0 };
+
     beforeEach(() => {
       mockFindOne.mockResolvedValue({ ...baseDeployment, strategy: DeploymentStrategy.INFINITE, active_revision: 2 });
+      mockedJobsCount.mockResolvedValue(0);
     });
 
-    it('is not refilled: the revision swap lists the new set', async () => {
-      mockedJobsCount.mockResolvedValue(0);
-
-      await handler(mockJobDocument, mockDb);
+    it('is not refilled once a revision change delists it: the change relists it', async () => {
+      await handler(neverStarted, mockDb);
 
       expect(scheduleTask).not.toHaveBeenCalled();
       expect(mockedTasksUpdateOne).not.toHaveBeenCalled();
     });
 
-    it('is not a startup failure, so repeated swaps cannot trip the fail-safe', async () => {
-      await handler({ ...mockJobDocument, state: JobState.STOPPED, startup_deadline: new Date(mockNow.getTime() - 60_000) }, mockDb);
+    it('is refilled when it ran and ended, like a job of the active revision', async () => {
+      await handler({ ...mockJobDocument, state: JobState.COMPLETED }, mockDb);
 
-      expect(mockedDeploymentsUpdate).not.toHaveBeenCalled();
-      expect(mockedEventsCreate).not.toHaveBeenCalled();
-      expect(scheduleTask).not.toHaveBeenCalled();
+      expect(scheduleTask).toHaveBeenCalledWith(mockDb, TaskType.LIST, testDeployment, DeploymentStatus.RUNNING, mockNow, {
+        limit: 1,
+        reason: 'refill',
+      });
+    });
+
+    it('is refilled on a confidential deployment, whose queued jobs are never delisted', async () => {
+      mockFindOne.mockResolvedValue({ ...baseDeployment, strategy: DeploymentStrategy.INFINITE, active_revision: 2, confidential: true });
+
+      await handler(neverStarted, mockDb);
+
+      expect(scheduleTask).toHaveBeenCalledWith(mockDb, TaskType.LIST, testDeployment, DeploymentStatus.RUNNING, mockNow, {
+        limit: 1,
+        reason: 'refill',
+      });
     });
   });
 

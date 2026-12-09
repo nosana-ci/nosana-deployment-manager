@@ -6,8 +6,8 @@ import type { DeploymentDocument, TaskDocument } from "../../../types/index.js";
 
 /**
  * Whether a task is still wanted is decided here and nowhere else. A task is an
- * intent derived from its deployment ("list N jobs of revision R", "extend job
- * J", "retire the jobs of other revisions"), so it is re-validated against the
+ * intent derived from its deployment ("list N jobs", "extend job J", "update the
+ * running jobs to the active revision"), so it is re-validated against the
  * deployment when it runs: listeners and routes schedule naively, and a task
  * whose intent no longer holds is dropped when it comes due.
  */
@@ -25,36 +25,44 @@ export const RUNNING_STATUSES: readonly DeploymentStatus[] = [
 
 /**
  * Whether a task's intent still holds against its deployment:
- *   - LIST   — the deployment is running, the task's revision is the active one,
- *              and it was scheduled in the deployment's current run: a LIST from
- *              before a stop and restart never tops back up.
+ *   - LIST   — the deployment is running and the task was scheduled in its
+ *              current run: a LIST from before a stop and restart never tops
+ *              back up. A revision change does not drop it: it lists the
+ *              revision active when it first runs.
  *   - EXTEND — the deployment is running and the job is still active. Its intent
  *              is the job's, not the run's: a restart without a stop (from
  *              ERROR or INSUFFICIENT_FUNDS) keeps the job, and must keep it alive.
- *   - STOP   — always, except a revision stop whose revision has been superseded:
- *              the newer swap's STOP retires everything that is not the new revision.
- *              Stopping a job is right whichever run it belongs to.
+ *   - UPDATE — the deployment is running: it updates whichever running jobs are
+ *              not on the active revision when it runs.
+ *   - STOP   — always, except a revision change's delist superseded before it
+ *              fixed its targets: the newer change's STOP delists for the new
+ *              revision. One that fixed them has listed their replacements, so
+ *              it delists them. Stopping a job is right whichever run it belongs to.
  *
- * A task without a revision (a full, targeted or trimming STOP, or a LIST
- * queued before revisions were frozen on tasks) counts as the active revision;
- * a run missing on either side (from before runs were counted) as the current run.
+ * A STOP without a revision (a full, targeted or trimming one) counts as the
+ * active revision; a run missing on either side (from before runs were
+ * counted) as the current run.
  */
 export function isTaskWanted(
-  task: Pick<TaskDocument, "task" | "active_revision" | "run">,
+  task: Pick<TaskDocument, "task" | "active_revision" | "run" | "stop_targets">,
   deployment: Pick<DeploymentDocument, "status" | "active_revision" | "run">,
   jobActive: boolean
 ): boolean {
   const running = RUNNING_STATUSES.includes(deployment.status);
-  const current = (task.active_revision ?? deployment.active_revision) === deployment.active_revision;
   const sameRun = task.run === undefined || deployment.run === undefined || task.run === deployment.run;
 
   switch (task.task) {
     case TaskType.LIST:
-      return running && current && sameRun;
+      return running && sameRun;
     case TaskType.EXTEND:
       return running && jobActive;
+    case TaskType.UPDATE:
+      return running;
     case TaskType.STOP:
-      return current;
+      return (
+        task.stop_targets != null ||
+        (task.active_revision ?? deployment.active_revision) === deployment.active_revision
+      );
   }
 }
 

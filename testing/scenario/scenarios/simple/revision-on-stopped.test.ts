@@ -18,10 +18,10 @@ import {
 } from '../../common/index.js';
 import { deployerClient } from '../../setup.js';
 
-// A revision change no longer schedules work on a deployment that is not meant
-// to be running: the swap's LIST is dropped when it comes due (nothing is
-// posted, the deployment stays STOPPED), and revisions are numbered after the
-// highest one there is, so creating one after a rollback no longer collides.
+// A revision change schedules no work on a deployment that is not meant to be
+// running: its UPDATE is dropped when it comes due (nothing is posted, the
+// deployment stays STOPPED), and revisions are numbered after the highest one
+// there is, so creating one after a rollback does not collide.
 createFlow('Revision on a stopped deployment', (step) => {
   const deployment = createState<Deployment>();
   const definition = (createSimpleDeploymentBody().job_definition as JobDefinition);

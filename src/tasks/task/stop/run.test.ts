@@ -10,12 +10,19 @@ const tasksUpdateOne = vi.fn();
 const tasksFindOne = vi.fn();
 const jobsCountDocuments = vi.fn();
 const jobsUpdateMany = vi.fn();
+const planRevisionDelist = vi.fn();
+const countRevisionStragglers = vi.fn();
 
 vi.mock("../../execution/orchestrate/index.js", () => ({
   orchestrateUnits: (...a: unknown[]) => orchestrateUnits(...a),
 }));
 vi.mock("../../scheduleTask.js", () => ({ scheduleTask: (...a: unknown[]) => scheduleTask(...a) }));
 vi.mock("../../../worker/Worker.js", () => ({ VaultWorker: vi.fn() }));
+vi.mock("./revisionDelist.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  planRevisionDelist: (...a: unknown[]) => planRevisionDelist(...a),
+  countRevisionStragglers: (...a: unknown[]) => countRevisionStragglers(...a),
+}));
 vi.mock("../../../repositories/index.js", () => ({
   getRepository: (name: string) => ({
     delete: (...a: unknown[]) => deleteTasks(...a),
@@ -50,7 +57,7 @@ function makeTask(over: Record<string, unknown> = {}): OutstandingTasksDocument 
     task: "STOP",
     deploymentId: "dep-1",
     jobs: [job("old-1", 1), job("old-2", 1), job("new-1", 2)],
-    deployment: { status: "RUNNING", active_revision: 2, owner: "o", vault: { vault_key: "k" } },
+    deployment: { status: "RUNNING", active_revision: 2, confidential: false, owner: "o", vault: { vault_key: "k" } },
     ...over,
   } as unknown as OutstandingTasksDocument;
 }
@@ -63,34 +70,43 @@ beforeEach(() => {
   tasksFindOne.mockReset().mockResolvedValue(null);
   jobsCountDocuments.mockReset().mockResolvedValue(0);
   jobsUpdateMany.mockReset().mockResolvedValue({});
+  planRevisionDelist.mockReset().mockResolvedValue(["old-1", "old-2"]);
+  countRevisionStragglers.mockReset().mockResolvedValue(0);
 });
 
-describe("runStopTask: revision stop", () => {
-  it("retires every other revision's jobs and leaves the deployment's other tasks alone", async () => {
+describe("runStopTask: revision delist", () => {
+  const revisionChange = { confidential: false, active_revision: 2 };
+
+  it("delists what the revision change plans, and leaves the deployment's other tasks alone", async () => {
     const task = makeTask({ active_revision: 2 });
 
     await runStopTask(db, task, signal());
 
+    expect(planRevisionDelist).toHaveBeenCalledWith(db, task, revisionChange);
     expect(tasksUpdateOne).toHaveBeenCalledWith({ _id: task._id }, { $set: { stop_targets: ["old-1", "old-2"] } });
-    expect(deleteTasks).not.toHaveBeenCalled(); // a superseded LIST is dropped when due, not swept
+    expect(deleteTasks).not.toHaveBeenCalled();
   });
 
-  it("never counts the new revision's jobs as stragglers, nor escalates to a full stop", async () => {
+  it("plans once: a reclaim keeps the targets it fixed, and lists no second relist", async () => {
+    const task = makeTask({ active_revision: 2, stop_targets: ["old-1"] });
+
+    await runStopTask(db, task, signal());
+
+    expect(planRevisionDelist).not.toHaveBeenCalled();
+  });
+
+  it("never escalates to a full stop when nothing is left to delist", async () => {
     const task = makeTask({ active_revision: 2 });
 
     await runStopTask(db, task, signal());
 
-    expect(jobsCountDocuments).toHaveBeenCalledWith({
-      deployment: "dep-1",
-      state: { $in: ["QUEUED", "RUNNING"] },
-      job: { $nin: ["old-1", "old-2"] },
-      revision: { $ne: 2 },
-    });
+    expect(countRevisionStragglers).toHaveBeenCalledWith(task, revisionChange, ["old-1", "old-2"]);
+    expect(jobsCountDocuments).not.toHaveBeenCalledWith(expect.objectContaining({ job: { $nin: ["old-1", "old-2"] } }));
     expect(scheduleTask).not.toHaveBeenCalled();
   });
 
-  it("re-runs itself, still scoped to its revision, for an older-revision job recorded after it froze", async () => {
-    jobsCountDocuments.mockResolvedValue(1);
+  it("re-runs itself, still scoped to its revision, for a job to delist recorded after it froze", async () => {
+    countRevisionStragglers.mockResolvedValue(1);
     const task = makeTask({ active_revision: 2 });
 
     await runStopTask(db, task, signal());
@@ -147,7 +163,7 @@ describe("runStopTask: full stop", () => {
       return { confirmed: 1, errored: 0, aborted: false, retry: false };
     });
 
-    await runStopTask(db, makeTask({ active_revision: 2 }), signal());
+    await runStopTask(db, makeTask(), signal());
 
     expect(jobsUpdateMany).toHaveBeenCalledWith(
       { job: { $in: ["old-1"] }, state: { $in: ["QUEUED", "RUNNING"] } },

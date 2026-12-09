@@ -118,7 +118,8 @@ function makeTask(over: {
     reservation: over.reservation,
     reservation_request: over.reservation_request,
     job: over.job,
-    active_revision: over.active_revision,
+    // A task that fixed its plan fixed its revision with it.
+    active_revision: over.active_revision ?? (over.target_count != null ? 1 : undefined),
     assign_posted_at: over.assign_posted_at,
     transactions: over.transactions ?? [],
     jobs: over.jobs ?? [],
@@ -201,7 +202,7 @@ describe("runListTask target", () => {
 
     await runListTask(db, task, signal());
 
-    expect(resolveListDefinitionHash).toHaveBeenCalledWith(task);
+    expect(resolveListDefinitionHash).toHaveBeenCalledWith(task.deployment, task.revisions, 1);
     expect(VaultWorker).toHaveBeenCalledWith(
       expect.any(String),
       { workerData: expect.objectContaining({ ipfs_definition_hash: "QmDefinition" }) }
@@ -230,53 +231,16 @@ describe("runListTask target", () => {
     expect(tasksUpdateOne).not.toHaveBeenCalled(); // already frozen — no re-persist
   });
 
-  it("computes and persists target and hash in one write on the first attempt", async () => {
+  it("lists the plan it fixes on the first attempt", async () => {
     const task = makeTask({ replicas: 8, strategy: DeploymentStrategy.SIMPLE, jobs: [] });
 
     await runListTask(db, task, signal());
 
     expect(tasksUpdateOne).toHaveBeenCalledExactlyOnceWith(
       { _id: task._id },
-      { $set: { target_count: 8, ipfs_definition_hash: "QmDefinition" } }
+      { $set: { active_revision: 1, target_count: 8, ipfs_definition_hash: "QmDefinition" } }
     );
     expect(reconcileUnits).toHaveBeenCalledWith(expect.objectContaining({ target: 8 }));
-  });
-
-  it.each([
-    [DeploymentStrategy.SIMPLE, 2],
-    [DeploymentStrategy["SIMPLE-EXTEND"], 2],
-    [DeploymentStrategy.INFINITE, 2],
-    // Each cron firing posts a full set.
-    [DeploymentStrategy.SCHEDULED, 3],
-  ])("%s: brings the task's own revision up to replicas, whatever other revisions still run", async (strategy, target) => {
-    // A swap to revision 2: two revision-1 jobs are being retired, one revision-2 job is up.
-    const jobs = [{ revision: 1 }, { revision: 1 }, { revision: 2 }];
-    const task = makeTask({ replicas: 3, strategy, jobs, active_revision: 2 });
-
-    await runListTask(db, task, signal());
-
-    expect(reconcileUnits).toHaveBeenCalledWith(expect.objectContaining({ target }));
-  });
-
-  it("an explicit limit is the target as given", async () => {
-    const task = makeTask({ replicas: 3, jobs: [{ revision: 1 }], active_revision: 1 });
-    task.limit = 1;
-
-    await runListTask(db, task, signal());
-
-    expect(reconcileUnits).toHaveBeenCalledWith(expect.objectContaining({ target: 1 }));
-  });
-
-  it("resolves and persists only the missing hash on a task frozen before the hash existed", async () => {
-    const task = makeTask({ target_count: 5, replicas: 20 });
-
-    await runListTask(db, task, signal());
-
-    expect(resolveListDefinitionHash).toHaveBeenCalledWith(task);
-    expect(tasksUpdateOne).toHaveBeenCalledExactlyOnceWith(
-      { _id: task._id },
-      { $set: { target_count: 5, ipfs_definition_hash: "QmDefinition" } }
-    );
   });
 
   it("reschedules (RETRY) instead of failing terminally on a handled error", async () => {
@@ -632,7 +596,7 @@ describe("runListTask reservation (self-custody)", () => {
     expect(result).toEqual({ outcome: "COMPLETED", successCount: 0 });
   });
 
-  it("a hand-off carries the rotated job and the revision of an INFINITE rotation LIST", async () => {
+  it("a hand-off carries the rotated job of an INFINITE rotation LIST, and lists the revision active when it runs", async () => {
     requestReservation.mockResolvedValue(answered("expired"));
     reconcileFresh();
     const task = makeTask({
@@ -650,7 +614,6 @@ describe("runListTask reservation (self-custody)", () => {
     expect(handOff()[0].options).toEqual({
       limit: 1,
       job: "rotated-job",
-      active_revision: 4,
       handoff_of: task._id,
     });
   });

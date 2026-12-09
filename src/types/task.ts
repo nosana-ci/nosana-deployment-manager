@@ -9,6 +9,7 @@ export const TaskType = {
   LIST: "LIST",
   EXTEND: "EXTEND",
   STOP: "STOP",
+  UPDATE: "UPDATE",
 } as const;
 
 export type TaskType = (typeof TaskType)[keyof typeof TaskType];
@@ -19,7 +20,9 @@ export type TaskType = (typeof TaskType)[keyof typeof TaskType];
  * swap's LIST because both happen to list one job). A task keyed on its `job`
  * needs none: the job already says what it is for.
  *   - stop      — a full stop: the deployment is stopping or torn down.
- *   - revision  — a revision swap (its STOP and its LIST).
+ *   - revision  — a revision change: the UPDATE of the running jobs, the STOP
+ *                 delisting the never-started jobs of a public deployment, and
+ *                 the LIST relisting them.
  *   - market    — jobs replaced on a new market.
  *   - overcount — an INFINITE deployment trimmed back to `replicas`.
  *   - refill    — an ended INFINITE job's slot refilled.
@@ -126,11 +129,12 @@ export type TaskDocument = {
   deploymentId: string;
   tx: string | undefined | null;
   /**
-   * The revision the task acts for, fixed when it is scheduled. A LIST always
-   * carries one (`scheduleTask` takes the deployment's active revision when the
-   * caller passes none) and lists that revision's definition under its label;
-   * a STOP carrying one retires the jobs of every OTHER revision. The task is
-   * wanted only while its revision is the active one (see `isTaskWanted`).
+   * The revision the task acts for. A LIST fixes it on its first attempt, with
+   * `target_count` and `ipfs_definition_hash`, and lists that revision's
+   * definition; a revision change clears it from a LIST that has sent nothing,
+   * which then lists the new one. A STOP carrying one is a revision change's
+   * delist (see `isDelistedOnRevisionChange`), dropped if a newer change
+   * supersedes it before it fixes its targets (see `isTaskWanted`).
    */
   active_revision?: number;
   /**

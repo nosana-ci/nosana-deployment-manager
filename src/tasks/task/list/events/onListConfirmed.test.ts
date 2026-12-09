@@ -4,13 +4,14 @@ import { onListConfirmed } from "./onListConfirmed.js";
 import {
   EventsCollection,
   JobsCollection,
-  OutstandingTasksDocument,
 } from "../../../../types/index.js";
+import type { PlannedListTask } from "../freezeListPlan.js";
 
 const task = {
   deploymentId: "dep-1",
+  active_revision: 1,
   deployment: { market: "mkt-1", active_revision: 2 },
-} as unknown as OutstandingTasksDocument;
+} as unknown as PlannedListTask;
 
 function fakes(upsertedCount: number) {
   const updateOne = vi.fn<(filter: object, update: object, options?: object) => Promise<object>>(async () => ({
@@ -63,7 +64,7 @@ describe("onListConfirmed", () => {
   it("labels the job with the revision the task lists, not the deployment's current one", async () => {
     const { jobs, events, updateOne } = fakes(1);
 
-    await onListConfirmed(jobs, events, { ...task, active_revision: 1 } as OutstandingTasksDocument, "sig-1", "job-1");
+    await onListConfirmed(jobs, events, task, "sig-1", "job-1");
 
     expect(updateOne.mock.calls[0][1]).toMatchObject({ $setOnInsert: { revision: 1 } });
   });

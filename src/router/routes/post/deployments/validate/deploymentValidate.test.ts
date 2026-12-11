@@ -44,6 +44,42 @@ describe("POST /deployments/validate", () => {
     );
   });
 
+  describe("continuous health check settings", () => {
+    const withHealthChecks = (...health_checks: object[]) => ({
+      ...jobDefinition,
+      ops: [{ ...jobDefinition.ops[0], args: { ...jobDefinition.ops[0].args, expose: [{ port: 11434, health_checks }] } }],
+    });
+    const liveness = {
+      type: "http",
+      path: "/readiness",
+      method: "GET",
+      expected_status: 200,
+      continuous: true,
+      interval_seconds: 30,
+      timeout_seconds: 10,
+      failure_threshold: 4,
+      restart_on_failure: true,
+      max_restarts: 3,
+    };
+
+    it("accepts them on a continuous check", async () => {
+      const res = await validate({ job_definition: withHealthChecks(liveness) });
+      expect(res.json()).toEqual({ valid: true, errors: [] });
+    });
+
+    it("rejects them on a startup-only check", async () => {
+      const res = await validate({ job_definition: withHealthChecks({ ...liveness, continuous: false }) });
+      expect(res.json().valid).toBe(false);
+    });
+
+    it("publishes them in the OpenAPI document", async () => {
+      const document = JSON.stringify((await app()).swagger());
+      for (const field of ["interval_seconds", "timeout_seconds", "failure_threshold", "restart_on_failure", "max_restarts"]) {
+        expect(document).toContain(`"${field}"`);
+      }
+    });
+  });
+
   it("asks for a job definition when there is none", async () => {
     expect((await validate({})).json()).toEqual({ valid: false, errors: ["job_definition: Expected required property"] });
   });

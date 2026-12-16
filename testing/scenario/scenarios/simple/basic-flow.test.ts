@@ -43,8 +43,10 @@ createFlow('Basic Flow', (step) => {
   ));
 
   step('check on-chain job timeout matches deployment timeout', async () => {
+    const { timeout } = deployment.get();
+    if (timeout === undefined) throw new Error('expected SIMPLE deployment to have a timeout');
     const onchain = await deployerClient.jobs.get(address(firstJob.get()));
-    const timeoutInSeconds = deployment.get().timeout * 60;
+    const timeoutInSeconds = timeout * 60;
     expect(onchain?.timeout).toBe(timeoutInSeconds);
   });
 

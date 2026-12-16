@@ -12,6 +12,7 @@ export function checkJobsTimeout(
 ) {
   return async () => {
     const { timeout } = deployment.get();
+    if (timeout === undefined) throw new Error('checkJobsTimeout needs a timeout: this deployment has none');
     const onchain = await deployerClient.jobs.get(address(job()));
     const timeoutInSeconds = timeout * 60;
     expect(onchain?.timeout).toBe(timeoutInSeconds * 2);

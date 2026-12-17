@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import type { NodeJobVolumes, NosanaApiError } from "@nosana/kit";
 
-import { jobRuntimeBaseUrl, mountVolumeOnJob, unmountVolumeOnJob } from "./jobApiClient.js";
+import { mountVolumeOnJob, unmountVolumeOnJob } from "./jobApiClient.js";
 
 const PAYLOAD = {
   name: "datasets",
@@ -13,136 +14,160 @@ const PAYLOAD = {
   ops: [{ id: "trainer", target: "datasets", readonly: false }],
 };
 
+function apiError(statusCode: number, message: string, code?: string): NosanaApiError {
+  const err = new Error(message) as NosanaApiError;
+  err.statusCode = statusCode;
+  if (code) err.code = code;
+  return err;
+}
+
+function mockVolumes(overrides: Partial<NodeJobVolumes> = {}): NodeJobVolumes {
+  return {
+    list: vi.fn(),
+    mount: vi.fn(),
+    unmount: vi.fn(),
+    ...overrides,
+  };
+}
+
 describe("jobApiClient", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  it("builds flat Job API base URLs without /job/:job prefix", () => {
-    expect(jobRuntimeBaseUrl("JobAddr123", "node.k8s.dev.nos.ci")).toBe(
-      "https://JobAddr123.node.k8s.dev.nos.ci"
-    );
-  });
-
-  it("handles 201 mounted and 200 idempotent alreadyMounted responses", async () => {
+  it("handles 201 mounted and 200 idempotent alreadyMounted results from kit", async () => {
     const view = {
       name: "datasets",
-      type: "s3",
+      type: "s3" as const,
       ops: [{ id: "trainer", target: "datasets", path: "/mnt/nosana/volumes/datasets", readonly: false }],
     };
-
-    const fetchMock = vi
+    const mount = vi
       .fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ volume: view }), { status: 201 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ volume: view }), { status: 200 }));
-    vi.stubGlobal("fetch", fetchMock);
+      .mockResolvedValueOnce({ volume: view, alreadyMounted: false })
+      .mockResolvedValueOnce({ volume: view, alreadyMounted: true });
+    const volumes = mockVolumes({ mount });
+    const signal = new AbortController().signal;
 
-    const created = await mountVolumeOnJob("https://job.example", "sig", PAYLOAD);
+    const created = await mountVolumeOnJob(volumes, PAYLOAD, signal);
     expect(created).toEqual({ ok: true, alreadyMounted: false, volume: view });
-    expect(fetchMock).toHaveBeenCalledWith(
-      "https://job.example/volumes",
-      expect.objectContaining({
-        method: "POST",
-        headers: { authorization: "sig", "content-type": "application/json" },
-      })
-    );
+    expect(mount).toHaveBeenCalledWith(PAYLOAD, { signal });
 
-    const idempotent = await mountVolumeOnJob("https://job.example", "sig", PAYLOAD);
+    const idempotent = await mountVolumeOnJob(volumes, PAYLOAD);
     expect(idempotent).toEqual({ ok: true, alreadyMounted: true, volume: view });
   });
 
   it("classifies 409 job-definition-unset as retryable, 409 config conflict with conflict: true, and 503 provider-unavailable / 501 as non-retryable", async () => {
-    const fetchMock = vi
+    const mount = vi
       .fn()
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: "Job definition has not been set yet" }), { status: 409 })
+      .mockRejectedValueOnce(apiError(409, "Failed to mount job volume: Job definition has not been set yet"))
+      .mockRejectedValueOnce(
+        apiError(409, 'Failed to mount job volume: Volume "datasets" is already mounted with a different configuration')
       )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: 'Volume "datasets" is already mounted with a different configuration' }), {
-          status: 409,
-        })
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: "Dynamic volume provider is not available" }), { status: 503 })
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: "staging unsupported" }), { status: 501 })
-      );
-    vi.stubGlobal("fetch", fetchMock);
+      .mockRejectedValueOnce(apiError(503, "Failed to mount job volume: Dynamic volume provider is not available"))
+      .mockRejectedValueOnce(apiError(501, "Failed to mount job volume: staging unsupported"));
+    const volumes = mockVolumes({ mount });
 
-    expect(await mountVolumeOnJob("https://job.example", "sig", PAYLOAD)).toMatchObject({
+    expect(await mountVolumeOnJob(volumes, PAYLOAD)).toMatchObject({
       ok: false,
       status: 409,
       retryable: true,
       startupPending: true,
     });
-    expect(await mountVolumeOnJob("https://job.example", "sig", PAYLOAD)).toMatchObject({
+    expect(await mountVolumeOnJob(volumes, PAYLOAD)).toMatchObject({
       ok: false,
       status: 409,
       retryable: false,
       conflict: true,
     });
-    expect(await mountVolumeOnJob("https://job.example", "sig", PAYLOAD)).toMatchObject({
+    expect(await mountVolumeOnJob(volumes, PAYLOAD)).toMatchObject({
       ok: false,
       status: 503,
       retryable: false,
     });
-    expect(await mountVolumeOnJob("https://job.example", "sig", PAYLOAD)).toMatchObject({
+    expect(await mountVolumeOnJob(volumes, PAYLOAD)).toMatchObject({
       ok: false,
       status: 501,
       retryable: false,
     });
   });
 
-  it("marks 404 (tunnel/flow not ready) and 400 Unknown operation (placeholder window) as startupPending", async () => {
-    const fetchMock = vi
+  it("marks JOB_RUNTIME_UNAVAILABLE, 404 (tunnel/flow not ready), and 400 Unknown operation as startupPending", async () => {
+    const mount = vi
       .fn()
-      .mockResolvedValueOnce(new Response("404 page not found", { status: 404 }))
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: "Could not find active job" }), { status: 404 })
+      .mockRejectedValueOnce(
+        apiError(
+          503,
+          "Dynamic job volumes unavailable: job runtime sidecar is not available on this node",
+          "JOB_RUNTIME_UNAVAILABLE"
+        )
       )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: 'Unknown operation "trainer"' }), { status: 400 })
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: "Invalid volume name" }), { status: 400 })
-      );
-    vi.stubGlobal("fetch", fetchMock);
+      .mockRejectedValueOnce(apiError(404, "Failed to mount job volume: 404 page not found"))
+      .mockRejectedValueOnce(apiError(404, "Failed to mount job volume: Could not find active job"))
+      .mockRejectedValueOnce(apiError(400, 'Failed to mount job volume: Unknown operation "trainer"'))
+      .mockRejectedValueOnce(apiError(400, "Failed to mount job volume: Invalid volume name"));
+    const volumes = mockVolumes({ mount });
 
-    expect(await mountVolumeOnJob("https://job.example", "sig", PAYLOAD)).toMatchObject({
+    expect(await mountVolumeOnJob(volumes, PAYLOAD)).toMatchObject({
+      ok: false,
+      status: 503,
+      retryable: true,
+      startupPending: true,
+    });
+    expect(await mountVolumeOnJob(volumes, PAYLOAD)).toMatchObject({
       ok: false,
       status: 404,
       startupPending: true,
     });
-    expect(await mountVolumeOnJob("https://job.example", "sig", PAYLOAD)).toMatchObject({
+    expect(await mountVolumeOnJob(volumes, PAYLOAD)).toMatchObject({
       ok: false,
       status: 404,
       startupPending: true,
     });
-    expect(await mountVolumeOnJob("https://job.example", "sig", PAYLOAD)).toMatchObject({
+    expect(await mountVolumeOnJob(volumes, PAYLOAD)).toMatchObject({
       ok: false,
       status: 400,
       startupPending: true,
     });
-    const invalidName = await mountVolumeOnJob("https://job.example", "sig", PAYLOAD);
+    const invalidName = await mountVolumeOnJob(volumes, PAYLOAD);
     expect(invalidName).toMatchObject({ ok: false, status: 400, retryable: false });
     expect("startupPending" in invalidName && invalidName.startupPending).toBeFalsy();
   });
 
-  it("parses unmount flushed/flushError, maps volume 404 to notMounted, and active-job 404 to failure", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({ unmounted: true, name: "datasets", flushed: false, flushError: "flush timed out" }),
-          { status: 200 }
-        )
-      )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Volume "datasets" is not mounted' }), { status: 404 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: "Could not find active job" }), { status: 404 }));
-    vi.stubGlobal("fetch", fetchMock);
+  it("treats transport/network errors without HTTP status as retryable", async () => {
+    const volumes = mockVolumes({
+      mount: vi.fn().mockRejectedValue(new TypeError("fetch failed")),
+      unmount: vi.fn().mockRejectedValue(new Error("The operation was aborted due to timeout")),
+    });
 
-    const flushed = await unmountVolumeOnJob("https://job.example", "sig", "datasets");
+    expect(await mountVolumeOnJob(volumes, PAYLOAD)).toEqual({
+      ok: false,
+      retryable: true,
+      error: "fetch failed",
+    });
+    expect(await unmountVolumeOnJob(volumes, "datasets")).toEqual({
+      ok: false,
+      retryable: true,
+      error: "The operation was aborted due to timeout",
+    });
+  });
+
+  it("parses unmount flushed/flushError, maps volume 404 to notMounted, and active-job 404 to failure", async () => {
+    const unmount = vi
+      .fn()
+      .mockResolvedValueOnce({
+        unmounted: true as const,
+        name: "datasets",
+        flushed: false,
+        flushError: "flush timed out",
+      })
+      .mockRejectedValueOnce(apiError(404, 'Failed to unmount job volume: Volume "datasets" is not mounted'))
+      .mockRejectedValueOnce(apiError(404, "Failed to unmount job volume: Could not find active job"))
+      .mockRejectedValueOnce(
+        apiError(
+          503,
+          "Dynamic job volumes unavailable: job runtime sidecar is not available on this node",
+          "JOB_RUNTIME_UNAVAILABLE"
+        )
+      );
+    const volumes = mockVolumes({ unmount });
+
+    const flushed = await unmountVolumeOnJob(volumes, "datasets");
     expect(flushed).toEqual({
       ok: true,
       notMounted: false,
@@ -151,10 +176,22 @@ describe("jobApiClient", () => {
       flushError: "flush timed out",
     });
 
-    const missing = await unmountVolumeOnJob("https://job.example", "sig", "datasets");
+    const missing = await unmountVolumeOnJob(volumes, "datasets");
     expect(missing).toEqual({ ok: true, notMounted: true, name: "datasets" });
 
-    const jobGone = await unmountVolumeOnJob("https://job.example", "sig", "datasets");
-    expect(jobGone).toMatchObject({ ok: false, status: 404, retryable: false, error: "Could not find active job" });
+    const jobGone = await unmountVolumeOnJob(volumes, "datasets");
+    expect(jobGone).toMatchObject({
+      ok: false,
+      status: 404,
+      retryable: false,
+      error: "Failed to unmount job volume: Could not find active job",
+    });
+
+    const sidecarDown = await unmountVolumeOnJob(volumes, "datasets");
+    expect(sidecarDown).toMatchObject({
+      ok: false,
+      status: 503,
+      retryable: true,
+    });
   });
 });

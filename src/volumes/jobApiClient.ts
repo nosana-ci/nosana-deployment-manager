@@ -1,27 +1,15 @@
-import type { S3VolumeDefinition } from "@nosana/kit";
-
-import type { ResolvedOpMountTarget } from "./resolveOps.js";
+import {
+  isNosanaApiError,
+  type NodeJobVolumes,
+  type NodeMountedVolume,
+  type NodeMountedVolumeOp,
+  type NodeMountVolumeRequest,
+} from "@nosana/kit";
 
 /** Public view of an active mounted volume returned by the node's Job API. */
-export type NodeMountedVolumeOpView = {
-  id: string;
-  target: string;
-  path: string;
-  readonly: boolean;
-};
-
-export type NodeMountedVolumeView = {
-  name: string;
-  type: "s3";
-  mountedAt?: string;
-  ops: NodeMountedVolumeOpView[];
-};
-
-export type NodeMountPayload = {
-  name: string;
-  volume: S3VolumeDefinition;
-  ops: ResolvedOpMountTarget[];
-};
+export type NodeMountedVolumeOpView = NodeMountedVolumeOp;
+export type NodeMountedVolumeView = NodeMountedVolume;
+export type NodeMountPayload = NodeMountVolumeRequest;
 
 export type NodeMountOutcome =
   | { ok: true; alreadyMounted: boolean; volume: NodeMountedVolumeView }
@@ -40,107 +28,83 @@ export type NodeUnmountOutcome =
   | { ok: true; notMounted: true; name: string }
   | { ok: false; status?: number; retryable: boolean; error: string };
 
-/** Base URL of a job's flat Job API (`https://<job>.<nodeDomain>`). */
-export function jobRuntimeBaseUrl(job: string, nodeDomain: string): string {
-  return `https://${job}.${nodeDomain}`;
-}
+const JOB_RUNTIME_UNAVAILABLE_CODE = "JOB_RUNTIME_UNAVAILABLE";
 
 /**
- * Calls `POST /volumes` on the job's flat Job API (`feat/hot-volumes`).
- * `201` = freshly mounted, `200` = idempotently already mounted.
+ * Calls `job.volumes.mount` (`POST /volumes`) via `@nosana/kit` and classifies
+ * HTTP and transport failures for retry, startup-race, and conflict handling.
  */
 export async function mountVolumeOnJob(
-  baseUrl: string,
-  authHeader: string,
+  volumes: NodeJobVolumes,
   payload: NodeMountPayload,
   signal?: AbortSignal
 ): Promise<NodeMountOutcome> {
   try {
-    const response = await fetch(`${baseUrl}/volumes`, {
-      method: "POST",
-      headers: {
-        authorization: authHeader,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(payload),
-      signal,
-    });
-
-    const parsed = await safeJson(response);
-    if (response.status === 200 || response.status === 201) {
-      return {
-        ok: true,
-        alreadyMounted: response.status === 200,
-        volume: parsed.volume as NodeMountedVolumeView,
-      };
+    const { volume, alreadyMounted } = await volumes.mount(payload, { signal });
+    return { ok: true, alreadyMounted, volume };
+  } catch (error) {
+    if (!isNosanaApiError(error)) {
+      return { ok: false, retryable: true, error: errorMessage(error) };
     }
 
-    const message = extractErrorMessage(parsed, response.status);
-    const conflict = response.status === 409 && !isJobDefinitionUnsetMessage(message);
-    const startupPending = isStartupPendingMountResponse(response.status, message);
+    const status = error.statusCode;
+    const message = error.message;
+    const sidecarUnavailable = error.code === JOB_RUNTIME_UNAVAILABLE_CODE;
+    const conflict = status === 409 && !isJobDefinitionUnsetMessage(message);
+    const startupPending = sidecarUnavailable || isStartupPendingMountResponse(status, message);
+
     return {
       ok: false,
-      status: response.status,
-      retryable: isRetryableMountStatus(response.status, message),
+      status,
+      retryable: sidecarUnavailable || isRetryableMountStatus(status, message),
       ...(startupPending && { startupPending: true }),
       ...(conflict && { conflict: true }),
       error: message,
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      retryable: true,
-      error: error instanceof Error ? error.message : String(error),
     };
   }
 }
 
 /**
- * Calls `DELETE /volumes/:name` on the job's flat Job API (`feat/hot-volumes`).
+ * Calls `job.volumes.unmount` (`DELETE /volumes/:name`) via `@nosana/kit`.
  * Distinguishes `404` "active job not found" (failure) from "volume not mounted" (`notMounted: true`).
  */
 export async function unmountVolumeOnJob(
-  baseUrl: string,
-  authHeader: string,
+  volumes: NodeJobVolumes,
   name: string,
   signal?: AbortSignal
 ): Promise<NodeUnmountOutcome> {
   try {
-    const response = await fetch(`${baseUrl}/volumes/${encodeURIComponent(name)}`, {
-      method: "DELETE",
-      headers: { authorization: authHeader },
-      signal,
-    });
-
-    const parsed = await safeJson(response);
-    if (response.ok) {
-      return {
-        ok: true,
-        notMounted: false,
-        name: typeof parsed.name === "string" ? parsed.name : name,
-        flushed: Boolean(parsed.flushed),
-        ...(typeof parsed.flushError === "string" ? { flushError: parsed.flushError } : {}),
-      };
+    const result = await volumes.unmount(name, { signal });
+    return {
+      ok: true,
+      notMounted: false,
+      name: result.name,
+      flushed: result.flushed,
+      ...(result.flushError ? { flushError: result.flushError } : {}),
+    };
+  } catch (error) {
+    if (!isNosanaApiError(error)) {
+      return { ok: false, retryable: true, error: errorMessage(error) };
     }
 
-    const message = extractErrorMessage(parsed, response.status);
-    if (response.status === 404 && !isActiveJobMissingMessage(message)) {
+    const status = error.statusCode;
+    const message = error.message;
+    if (status === 404 && !isActiveJobMissingMessage(message)) {
       return { ok: true, notMounted: true, name };
     }
 
+    const sidecarUnavailable = error.code === JOB_RUNTIME_UNAVAILABLE_CODE;
     return {
       ok: false,
-      status: response.status,
-      retryable: isRetryableUnmountStatus(response.status, message),
+      status,
+      retryable: sidecarUnavailable || isRetryableUnmountStatus(status, message),
       error: message,
     };
-  } catch (error) {
-    return {
-      ok: false,
-      retryable: true,
-      error: error instanceof Error ? error.message : String(error),
-    };
   }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function isJobDefinitionUnsetMessage(message: string): boolean {
@@ -161,6 +125,7 @@ function isUnknownOperationMessage(message: string): boolean {
 
 /**
  * Startup race window on newly RUNNING confidential jobs:
+ * - sidecar liveness probe fails before FRPS tunnel is registered (`JOB_RUNTIME_UNAVAILABLE`)
  * - FRPS returns 404 before the sidecar's tunnel is registered
  * - sidecar returns 404 "Could not find active job" before flow init
  * - sidecar returns 400 "Unknown operation" while holding the empty confidential placeholder
@@ -182,19 +147,4 @@ function isRetryableMountStatus(status: number, message: string): boolean {
 function isRetryableUnmountStatus(status: number, message: string): boolean {
   if (status === 503) return !isProviderUnavailableMessage(message);
   return status === 408 || status === 502 || status === 504;
-}
-
-async function safeJson(response: Response): Promise<Record<string, unknown>> {
-  try {
-    const value = await response.json();
-    return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function extractErrorMessage(body: Record<string, unknown>, status: number): string {
-  if (typeof body.error === "string" && body.error.length > 0) return body.error;
-  if (typeof body.message === "string" && body.message.length > 0) return body.message;
-  return `Job API returned HTTP ${status}`;
 }

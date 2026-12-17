@@ -1,11 +1,9 @@
 import { parentPort, workerData } from "worker_threads";
 
-import type { NosanaClient } from "@nosana/kit";
+import type { NodeJobVolumes, NosanaClient } from "@nosana/kit";
 
-import { getConfig } from "../config/index.js";
-import { prepareWorker, signAuthHeader, workerErrorFormatter } from "../worker/Worker.js";
+import { prepareWorker, workerErrorFormatter } from "../worker/Worker.js";
 import {
-  jobRuntimeBaseUrl,
   mountVolumeOnJob,
   unmountVolumeOnJob,
   type NodeMountPayload,
@@ -76,38 +74,15 @@ export type VolumesWorkerMessage =
 
 /** Per-request budget; kept bounded so worst-case sync + conflict reconcile fits within the 120s task lease. */
 const NODE_VOLUME_REQUEST_TIMEOUT_MS = 20_000;
-const SIGN_BATCH_SIZE = 100;
-
-async function signJobHeaders(
-  kit: NosanaClient,
-  useNosanaApiKey: boolean,
-  jobs: string[]
-): Promise<Map<string, string>> {
-  if (!useNosanaApiKey) {
-    const signed = await Promise.all(
-      jobs.map((job) => signAuthHeader(kit, useNosanaApiKey, job, { includeTime: true }))
-    );
-    return new Map(jobs.map((job, idx) => [job, signed[idx]]));
-  }
-
-  const signed: string[] = [];
-  for (let start = 0; start < jobs.length; start += SIGN_BATCH_SIZE) {
-    const batch = jobs.slice(start, start + SIGN_BATCH_SIZE);
-    signed.push(...(await kit.api.auth.signHeaders(batch, { includeTime: true })));
-  }
-  return new Map(jobs.map((job, idx) => [job, signed[idx]]));
-}
 
 async function applyMount(
-  baseUrl: string,
-  authHeader: string,
+  volumes: NodeJobVolumes,
   payload: NodeMountPayload,
   job: string,
   node: string
 ): Promise<JobVolumeResult> {
   const outcome = await mountVolumeOnJob(
-    baseUrl,
-    authHeader,
+    volumes,
     payload,
     AbortSignal.timeout(NODE_VOLUME_REQUEST_TIMEOUT_MS)
   );
@@ -123,15 +98,13 @@ async function applyMount(
 }
 
 async function applyUnmount(
-  baseUrl: string,
-  authHeader: string,
+  volumes: NodeJobVolumes,
   name: string,
   job: string,
   node: string
 ): Promise<JobVolumeResult> {
   const outcome = await unmountVolumeOnJob(
-    baseUrl,
-    authHeader,
+    volumes,
     name,
     AbortSignal.timeout(NODE_VOLUME_REQUEST_TIMEOUT_MS)
   );
@@ -151,22 +124,20 @@ async function applyUnmount(
 }
 
 async function applySwap(
-  baseUrl: string,
-  authHeader: string,
+  volumes: NodeJobVolumes,
   payload: NodeMountPayload,
   job: string,
   node: string
 ): Promise<JobVolumeResult> {
   const unmounted = await unmountVolumeOnJob(
-    baseUrl,
-    authHeader,
+    volumes,
     payload.name,
     AbortSignal.timeout(NODE_VOLUME_REQUEST_TIMEOUT_MS)
   );
   if (!unmounted.ok) {
     return { job, node, status: "failed", retryable: unmounted.retryable, error: unmounted.error };
   }
-  const mounted = await applyMount(baseUrl, authHeader, payload, job, node);
+  const mounted = await applyMount(volumes, payload, job, node);
   if (!unmounted.notMounted) {
     return {
       ...mounted,
@@ -178,13 +149,11 @@ async function applySwap(
 }
 
 async function syncSingleVolume(
-  baseUrl: string,
-  authHeader: string,
+  volumes: NodeJobVolumes,
   payload: NodeMountPayload
 ): Promise<SyncedVolumeOutcome> {
   const outcome = await mountVolumeOnJob(
-    baseUrl,
-    authHeader,
+    volumes,
     payload,
     AbortSignal.timeout(NODE_VOLUME_REQUEST_TIMEOUT_MS)
   );
@@ -207,39 +176,40 @@ async function syncSingleVolume(
  * others and total latency stays well within the task lease.
  */
 async function applySync(
-  baseUrl: string,
-  authHeader: string,
+  volumes: NodeJobVolumes,
   payloads: NodeMountPayload[],
   job: string,
   node: string
 ): Promise<JobVolumeResult> {
-  const volumes = await Promise.all(
-    payloads.map((payload) => syncSingleVolume(baseUrl, authHeader, payload))
+  const results = await Promise.all(
+    payloads.map((payload) => syncSingleVolume(volumes, payload))
   );
-  const failures = volumes.filter((v) => v.status === "failed");
+  const failures = results.filter((v) => v.status === "failed");
   if (failures.length > 0) {
     const anyRetryable = failures.some((v) => v.retryable === true);
     const error = failures.map((v) => `${v.name}: ${v.error ?? "failed"}`).join("; ");
-    return { job, node, status: "failed", retryable: anyRetryable, error, volumes };
+    return { job, node, status: "failed", retryable: anyRetryable, error, volumes: results };
   }
-  const anyMounted = volumes.some((v) => v.status === "mounted");
-  return { job, node, status: anyMounted ? "mounted" : "already_mounted", volumes };
+  const anyMounted = results.some((v) => v.status === "mounted");
+  return { job, node, status: anyMounted ? "mounted" : "already_mounted", volumes: results };
 }
 
+/**
+ * Applies a deployment volume operation to each target running job through
+ * `@nosana/kit`'s `jobs.get(job).volumes` sidecar client, mirroring `src/ssh/worker.ts`.
+ */
 async function runOperation(
-  prepared: VolumesWorkerData,
-  nodeDomain: string,
-  headers: Map<string, string>
+  kit: NosanaClient,
+  prepared: VolumesWorkerData
 ): Promise<JobVolumeResult[]> {
   if (prepared.operation === "mount" || prepared.operation === "swap") {
     return Promise.all(
       prepared.jobs.map(async ({ job, node, payload }) => {
         try {
-          const authHeader = headers.get(job)!;
-          const baseUrl = jobRuntimeBaseUrl(job, nodeDomain);
+          const { volumes } = await kit.api.jobs.get(job);
           return prepared.operation === "mount"
-            ? await applyMount(baseUrl, authHeader, payload, job, node)
-            : await applySwap(baseUrl, authHeader, payload, job, node);
+            ? await applyMount(volumes, payload, job, node)
+            : await applySwap(volumes, payload, job, node);
         } catch (error) {
           return { job, node, status: "failed", retryable: true, error: workerErrorFormatter(error) };
         }
@@ -250,11 +220,10 @@ async function runOperation(
   return Promise.all(
     prepared.jobs.map(async ({ job, node }) => {
       try {
-        const authHeader = headers.get(job)!;
-        const baseUrl = jobRuntimeBaseUrl(job, nodeDomain);
+        const { volumes } = await kit.api.jobs.get(job);
         return prepared.operation === "unmount"
-          ? await applyUnmount(baseUrl, authHeader, prepared.name, job, node)
-          : await applySync(baseUrl, authHeader, prepared.payloads, job, node);
+          ? await applyUnmount(volumes, prepared.name, job, node)
+          : await applySync(volumes, prepared.payloads, job, node);
       } catch (error) {
         return { job, node, status: "failed", retryable: true, error: workerErrorFormatter(error) };
       }
@@ -264,13 +233,7 @@ async function runOperation(
 
 try {
   const prepared = await prepareWorker<VolumesWorkerData>(workerData);
-  const nodeDomain = getConfig().frps_public_address;
-  const headers = await signJobHeaders(
-    prepared.kit,
-    prepared.useNosanaApiKey,
-    prepared.jobs.map(({ job }) => job)
-  );
-  const results = await runOperation(prepared, nodeDomain, headers);
+  const results = await runOperation(prepared.kit, prepared);
   parentPort!.postMessage({ event: "PUSHED", results } satisfies VolumesWorkerMessage);
 } catch (error) {
   parentPort!.postMessage({

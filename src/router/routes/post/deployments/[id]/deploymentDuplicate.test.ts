@@ -290,4 +290,34 @@ describe("POST /deployments/:deployment/duplicate", () => {
       { session: { id: "tx" } }
     );
   });
+
+  it("preserves s3_volume_names on revision 1 so rollback validation still applies to the copy", async () => {
+    const defWithVolume = {
+      ...DEFINITION,
+      ops: [
+        {
+          type: "container/run",
+          id: "web",
+          args: { image: "img", expose: 8080, volumes: [{ name: "datasets", dest: "/data" }] },
+        },
+      ],
+    };
+    db.revisions.findOne.mockResolvedValue({
+      revision: 3,
+      job_definition: defWithVolume,
+      s3_volume_names: ["datasets"],
+    });
+
+    const res = await duplicate();
+
+    expect(res.statusCode).toBe(200);
+    expect(db.revisions.insertOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        revision: 1,
+        deployment: NEW_ID,
+        s3_volume_names: ["datasets"],
+      }),
+      { session: { id: "tx" } }
+    );
+  });
 });

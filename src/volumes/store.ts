@@ -33,19 +33,29 @@ export class VolumeAlreadyExistsError extends Error {
   }
 }
 
+/** Lists attachment bindings for `deploymentId` without fetching `volumes` documents. */
+export async function listDeploymentVolumeBindings(
+  db: Pick<Collections, "deployment_volumes">,
+  deploymentId: string,
+  session?: ClientSession
+): Promise<DeploymentVolumeDocument[]> {
+  if (!db.deployment_volumes?.find) return [];
+  const opts = session ? { session } : undefined;
+  return db.deployment_volumes.find({ deployment: deploymentId }, opts).sort({ name: 1 }).toArray();
+}
+
 /** Lists all volumes attached to `deploymentId`, sorted by logical volume name. */
 export async function listDeploymentVolumes(
   db: VolumeCollections,
-  deploymentId: string
+  deploymentId: string,
+  session?: ClientSession
 ): Promise<HydratedDeploymentVolume[]> {
-  const bindings = await db.deployment_volumes
-    .find({ deployment: deploymentId })
-    .sort({ name: 1 })
-    .toArray();
+  const bindings = await listDeploymentVolumeBindings(db, deploymentId, session);
   if (bindings.length === 0) return [];
 
+  const opts = session ? { session } : undefined;
   const volumeIds = [...new Set(bindings.map((b) => b.volume_id))];
-  const volumes = await db.volumes.find({ id: { $in: volumeIds } }).toArray();
+  const volumes = await db.volumes.find({ id: { $in: volumeIds } }, opts).toArray();
   const byId = new Map(volumes.map((v) => [v.id, v]));
 
   const hydrated: HydratedDeploymentVolume[] = [];
@@ -54,19 +64,6 @@ export async function listDeploymentVolumes(
     if (volume) hydrated.push({ binding, volume });
   }
   return hydrated;
-}
-
-/** Loads and decrypts all S3 volumes for `deploymentId`, keyed by logical name. */
-export async function loadDecryptedDeploymentVolumes(
-  db: VolumeCollections,
-  deploymentId: string
-): Promise<Record<string, S3VolumeDefinition>> {
-  const hydrated = await listDeploymentVolumes(db, deploymentId);
-  const result: Record<string, S3VolumeDefinition> = {};
-  for (const { binding, volume } of hydrated) {
-    result[binding.name] = decryptS3VolumeConfig(volume.config);
-  }
-  return result;
 }
 
 /** Loads and decrypts every volume attached to `deploymentId` with its optional `ops`. */

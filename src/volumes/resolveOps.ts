@@ -113,3 +113,28 @@ export function resolveHotMountOps(
     readonly: false,
   }));
 }
+
+type VolumeBindingLike = {
+  name: string;
+  ops?: readonly VolumeOpTarget[];
+};
+
+/** Counts how many volume bindings require hot-mounting for `definition`. */
+export function countHotVolumes(
+  bindings: readonly VolumeBindingLike[],
+  definition?: JobDefinition
+): number {
+  let count = 0;
+  for (const { name, ops } of bindings) {
+    if (resolveHotMountOps(name, ops, definition).length > 0) count += 1;
+  }
+  return count;
+}
+
+/** Returns true when at least one volume binding requires hot-mounting for `definition`. */
+export function hasAnyHotVolumes(
+  bindings: readonly VolumeBindingLike[],
+  definition?: JobDefinition
+): boolean {
+  return bindings.some(({ name, ops }) => resolveHotMountOps(name, ops, definition).length > 0);
+}

@@ -6,9 +6,9 @@ import { injectSsh } from "../../../../../ssh/index.js";
 import { scheduleTask } from "../../../../../tasks/scheduleTask.js";
 import { JobState, TaskType } from "../../../../../types/index.js";
 import {
+  hasAnyHotVolumes,
   injectS3Volumes,
   loadDeploymentVolumeEntries,
-  resolveHotMountOps,
 } from "../../../../../volumes/index.js";
 
 import type { JobDefinitionHandlerError, JobDefinitionHandlerSuccess } from "../../../../schema/get/index.schema.js";
@@ -23,15 +23,11 @@ function triggerHotVolumeSyncIfNeeded(params: {
   status: string | undefined;
   jobId: string;
   entries: Awaited<ReturnType<typeof loadDeploymentVolumeEntries>>;
-  definition: Parameters<typeof resolveHotMountOps>[2];
+  definition: Parameters<typeof hasAnyHotVolumes>[1];
   onError: (err: unknown) => void;
 }): void {
   const { deploymentId, status, jobId, entries, definition, onError } = params;
-  if (!status) return;
-  const needsHotSync = entries.some(
-    (entry) => resolveHotMountOps(entry.name, entry.ops, definition).length > 0
-  );
-  if (!needsHotSync) return;
+  if (!status || !hasAnyHotVolumes(entries, definition)) return;
 
   // Trigger hot-volume sync once the node fetches the real definition
   // (avoiding the placeholder `ops: []` window on confidential jobs).

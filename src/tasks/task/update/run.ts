@@ -5,9 +5,9 @@ import { getRepository } from "../../../repositories/index.js";
 import { injectSsh } from "../../../ssh/index.js";
 import { scheduleTask } from "../../scheduleTask.js";
 import {
+  hasAnyHotVolumes,
   injectS3Volumes,
   loadDeploymentVolumeEntries,
-  resolveHotMountOps,
 } from "../../../volumes/index.js";
 import { applyRetryState, clearRetryState, retryDelayMs } from "../retry/index.js";
 import { selectJobsToUpdate } from "./selectJobsToUpdate.js";
@@ -52,9 +52,7 @@ export async function runUpdateTask(
     injectSsh(revision.job_definition, deployment.ssh_public_keys),
     volumes
   );
-  const needsVolumeSync = volumeEntries.some(
-    (entry) => resolveHotMountOps(entry.name, entry.ops, revision.job_definition).length > 0
-  );
+  const needsVolumeSync = hasAnyHotVolumes(volumeEntries, revision.job_definition);
 
   const pushes = await pushDefinition(
     {

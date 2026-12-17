@@ -9,8 +9,5 @@ export * from "./pushToJobs.js";
 export * from "./pushDeploymentVolume.js";
 export type {
   JobTargetWithPayload,
-  JobVolumeOperationStatus,
-  JobVolumeResult,
-  SyncedVolumeOutcome,
   VolumesWorkerData,
 } from "./worker.js";

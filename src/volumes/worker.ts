@@ -5,38 +5,15 @@ import type { NodeJobVolumes, NosanaClient } from "@nosana/kit";
 import { prepareWorker, workerErrorFormatter } from "../worker/Worker.js";
 import {
   mountVolumeOnJob,
+  summarizeSyncedVolumes,
   unmountVolumeOnJob,
+  type JobVolumeOperationStatus,
+  type JobVolumeResult,
   type NodeMountPayload,
-  type NodeMountedVolumeView,
+  type SyncedVolumeOutcome,
 } from "./jobApiClient.js";
 
-export type JobVolumeOperationStatus =
-  | "mounted"
-  | "already_mounted"
-  | "unmounted"
-  | "not_mounted"
-  | "failed";
-
-export type SyncedVolumeOutcome = {
-  name: string;
-  status: JobVolumeOperationStatus;
-  retryable?: boolean;
-  conflict?: boolean;
-  error?: string;
-};
-
-export type JobVolumeResult = {
-  job: string;
-  node: string;
-  status: JobVolumeOperationStatus;
-  mounted?: NodeMountedVolumeView;
-  flushed?: boolean;
-  flushError?: string;
-  retryable?: boolean;
-  error?: string;
-  /** Per-volume breakdown returned by `"sync"` operations. */
-  volumes?: SyncedVolumeOutcome[];
-};
+export type { JobVolumeOperationStatus, JobVolumeResult, SyncedVolumeOutcome };
 
 export type JobTargetWithPayload = {
   job: string;
@@ -184,51 +161,58 @@ async function applySync(
   const results = await Promise.all(
     payloads.map((payload) => syncSingleVolume(volumes, payload))
   );
-  const failures = results.filter((v) => v.status === "failed");
-  if (failures.length > 0) {
-    const anyRetryable = failures.some((v) => v.retryable === true);
-    const error = failures.map((v) => `${v.name}: ${v.error ?? "failed"}`).join("; ");
-    return { job, node, status: "failed", retryable: anyRetryable, error, volumes: results };
-  }
-  const anyMounted = results.some((v) => v.status === "mounted");
-  return { job, node, status: anyMounted ? "mounted" : "already_mounted", volumes: results };
+  return summarizeSyncedVolumes(job, node, results);
+}
+
+async function runPerJob<T extends { job: string; node: string }>(
+  kit: NosanaClient,
+  targets: readonly T[],
+  execute: (volumes: NodeJobVolumes, target: T) => Promise<JobVolumeResult>
+): Promise<JobVolumeResult[]> {
+  return Promise.all(
+    targets.map(async (target) => {
+      try {
+        const { volumes } = await kit.api.jobs.get(target.job);
+        return await execute(volumes, target);
+      } catch (error) {
+        return {
+          job: target.job,
+          node: target.node,
+          status: "failed",
+          retryable: true,
+          error: workerErrorFormatter(error),
+        };
+      }
+    })
+  );
 }
 
 /**
  * Applies a deployment volume operation to each target running job through
  * `@nosana/kit`'s `jobs.get(job).volumes` sidecar client, mirroring `src/ssh/worker.ts`.
  */
-async function runOperation(
+function runOperation(
   kit: NosanaClient,
   prepared: VolumesWorkerData
 ): Promise<JobVolumeResult[]> {
-  if (prepared.operation === "mount" || prepared.operation === "swap") {
-    return Promise.all(
-      prepared.jobs.map(async ({ job, node, payload }) => {
-        try {
-          const { volumes } = await kit.api.jobs.get(job);
-          return prepared.operation === "mount"
-            ? await applyMount(volumes, payload, job, node)
-            : await applySwap(volumes, payload, job, node);
-        } catch (error) {
-          return { job, node, status: "failed", retryable: true, error: workerErrorFormatter(error) };
-        }
-      })
-    );
+  switch (prepared.operation) {
+    case "mount":
+      return runPerJob(kit, prepared.jobs, (volumes, { job, node, payload }) =>
+        applyMount(volumes, payload, job, node)
+      );
+    case "swap":
+      return runPerJob(kit, prepared.jobs, (volumes, { job, node, payload }) =>
+        applySwap(volumes, payload, job, node)
+      );
+    case "unmount":
+      return runPerJob(kit, prepared.jobs, (volumes, { job, node }) =>
+        applyUnmount(volumes, prepared.name, job, node)
+      );
+    case "sync":
+      return runPerJob(kit, prepared.jobs, (volumes, { job, node }) =>
+        applySync(volumes, prepared.payloads, job, node)
+      );
   }
-
-  return Promise.all(
-    prepared.jobs.map(async ({ job, node }) => {
-      try {
-        const { volumes } = await kit.api.jobs.get(job);
-        return prepared.operation === "unmount"
-          ? await applyUnmount(volumes, prepared.name, job, node)
-          : await applySync(volumes, prepared.payloads, job, node);
-      } catch (error) {
-        return { job, node, status: "failed", retryable: true, error: workerErrorFormatter(error) };
-      }
-    })
-  );
 }
 
 try {

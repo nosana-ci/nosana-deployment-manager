@@ -239,7 +239,8 @@ export async function createDeployment(
   body: DeploymentCreateBody,
   vault: string,
   owner: string,
-  created_at: Date
+  created_at: Date,
+  options?: { knownS3VolumeNames?: readonly string[] }
 ): Promise<{
   deployment: DeploymentDocument;
   revision: RevisionDocument;
@@ -248,6 +249,10 @@ export async function createDeployment(
   const { job_definition, ssh_public_keys, volumes: topLevelVolumes } = body;
   const { address } = await generateKeyPairSigner();
   const baseFields = buildDeploymentBaseFields(address.toString(), body, vault, owner, created_at);
+  const knownS3VolumeNames = [
+    ...(topLevelVolumes ? Object.keys(topLevelVolumes) : []),
+    ...(options?.knownS3VolumeNames ?? []),
+  ];
 
   const { revision, endpoints, ssh_public_keys: storedPublicKeys, s3_volumes } = await createNewDeploymentRevision(
     0,
@@ -260,7 +265,7 @@ export async function createDeployment(
       : (job_definition as JobDefinition),
     {
       confidential: baseFields.confidential,
-      knownS3VolumeNames: topLevelVolumes ? Object.keys(topLevelVolumes) : undefined,
+      knownS3VolumeNames: knownS3VolumeNames.length > 0 ? knownS3VolumeNames : undefined,
     }
   );
   if (storedPublicKeys) baseFields.ssh_public_keys = storedPublicKeys;
@@ -288,7 +293,7 @@ export async function createDeployment(
 export function duplicateDeployment(
   source: DeploymentDocument,
   jobDefinition: JobDefinition,
-  overrides: { name: string; market?: string },
+  overrides: { name: string; market?: string; knownS3VolumeNames?: readonly string[] },
   owner: string,
   created_at: Date
 ): Promise<{ deployment: DeploymentDocument, revision: RevisionDocument }> {
@@ -327,5 +332,11 @@ export function duplicateDeployment(
       };
   }
 
-  return createDeployment(body, source.vault, owner, created_at);
+  return createDeployment(
+    body,
+    source.vault,
+    owner,
+    created_at,
+    overrides.knownS3VolumeNames ? { knownS3VolumeNames: overrides.knownS3VolumeNames } : undefined
+  );
 }

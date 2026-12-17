@@ -11,6 +11,51 @@ export type NodeMountedVolumeOpView = NodeMountedVolumeOp;
 export type NodeMountedVolumeView = NodeMountedVolume;
 export type NodeMountPayload = NodeMountVolumeRequest;
 
+export type JobVolumeOperationStatus =
+  | "mounted"
+  | "already_mounted"
+  | "unmounted"
+  | "not_mounted"
+  | "failed";
+
+export type SyncedVolumeOutcome = {
+  name: string;
+  status: JobVolumeOperationStatus;
+  retryable?: boolean;
+  conflict?: boolean;
+  error?: string;
+};
+
+export type JobVolumeResult = {
+  job: string;
+  node: string;
+  status: JobVolumeOperationStatus;
+  mounted?: NodeMountedVolumeView;
+  flushed?: boolean;
+  flushError?: string;
+  retryable?: boolean;
+  error?: string;
+  /** Per-volume breakdown returned by `"sync"` operations. */
+  volumes?: SyncedVolumeOutcome[];
+};
+
+/** Aggregates per-volume sync outcomes into a single per-job `JobVolumeResult`. */
+export function summarizeSyncedVolumes(
+  job: string,
+  node: string,
+  outcomes: readonly SyncedVolumeOutcome[]
+): JobVolumeResult {
+  const volumes = [...outcomes];
+  const failures = volumes.filter((v) => v.status === "failed");
+  if (failures.length > 0) {
+    const anyRetryable = failures.some((v) => v.retryable === true);
+    const error = failures.map((v) => `${v.name}: ${v.error ?? "failed"}`).join("; ");
+    return { job, node, status: "failed", retryable: anyRetryable, error, volumes };
+  }
+  const anyMounted = volumes.some((v) => v.status === "mounted");
+  return { job, node, status: anyMounted ? "mounted" : "already_mounted", volumes };
+}
+
 export type NodeMountOutcome =
   | { ok: true; alreadyMounted: boolean; volume: NodeMountedVolumeView }
   | {

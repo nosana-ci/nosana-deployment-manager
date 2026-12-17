@@ -5,8 +5,9 @@ import { ErrorMessages } from "../../../../../../errors/index.js";
 import { withTransaction } from "../../../../../../repositories/index.js";
 import {
   attachDeploymentVolume,
+  countHotVolumes,
   findDeploymentVaultKey,
-  listDeploymentVolumes,
+  listDeploymentVolumeBindings,
   loadActiveRevisionDefinition,
   MAX_HOT_VOLUMES_PER_DEPLOYMENT,
   pushMountOrSwapToRunningJobs,
@@ -42,11 +43,8 @@ async function exceedsHotVolumeLimit(
   definition: JobDefinition | undefined
 ): Promise<boolean> {
   if (resolveHotMountOps(incoming.name, incoming.ops, definition).length === 0) return false;
-  const existing = await listDeploymentVolumes(db, deploymentId);
-  const currentHotCount = existing.filter(
-    ({ binding }) => resolveHotMountOps(binding.name, binding.ops, definition).length > 0
-  ).length;
-  return currentHotCount >= MAX_HOT_VOLUMES_PER_DEPLOYMENT;
+  const bindings = await listDeploymentVolumeBindings(db, deploymentId);
+  return countHotVolumes(bindings, definition) >= MAX_HOT_VOLUMES_PER_DEPLOYMENT;
 }
 
 /**

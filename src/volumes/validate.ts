@@ -1,6 +1,6 @@
 import net from "node:net";
 
-import type { JobDefinition, S3VolumeAuth, S3VolumeDefinition } from "@nosana/kit";
+import type { JobDefinition, S3VolumeAuth } from "@nosana/kit";
 
 import type { VolumeOpTarget } from "../types/index.js";
 
@@ -300,5 +300,3 @@ function isValidRemotePath(raw: string): boolean {
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-
-export type ValidatedS3Volume = S3VolumeDefinition;

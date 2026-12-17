@@ -6,7 +6,7 @@ import { workerErrorFormatter } from "../worker/Worker.js";
 import { pushVolumesToJobs } from "./pushToJobs.js";
 import { collectEligibleOpIds, resolveHotMountOps } from "./resolveOps.js";
 import { validateVolumeOpTargets } from "./validate.js";
-import type { JobTargetWithPayload, JobVolumeResult } from "./worker.js";
+import type { JobTargetWithPayload, JobVolumeResult, VolumesWorkerData } from "./worker.js";
 
 export type RunningJobRecord = {
   job: string;
@@ -94,18 +94,10 @@ export async function pushMountOrSwapToRunningJobs(params: {
   }
   if (targets.length === 0) return [];
 
-  try {
-    const raw =
-      (await pushVolumesToJobs({
-        vault: params.vaultKey,
-        operation: params.operation,
-        jobs: targets,
-      })) ?? [];
-    return toPublicJobVolumeResults(raw);
-  } catch (error) {
-    const message = workerErrorFormatter(error);
-    return targets.map(({ job, node }) => ({ job, node, status: "failed", error: message }));
-  }
+  return executePushOrFail(
+    { vault: params.vaultKey, operation: params.operation, jobs: targets },
+    targets
+  );
 }
 
 /** Pushes an unmount operation to every running job, catching worker errors per job. */
@@ -119,18 +111,22 @@ export async function pushUnmountToRunningJobs(params: {
   if (running.length === 0) return [];
 
   const jobs = running.map(({ job, node }) => ({ job, node }));
+  return executePushOrFail(
+    { vault: params.vaultKey, operation: "unmount", name: params.name, jobs },
+    jobs
+  );
+}
+
+async function executePushOrFail(
+  workerData: VolumesWorkerData,
+  targets: ReadonlyArray<{ job: string; node: string }>
+): Promise<JobVolumeResultReply[]> {
   try {
-    const raw =
-      (await pushVolumesToJobs({
-        vault: params.vaultKey,
-        operation: "unmount",
-        name: params.name,
-        jobs,
-      })) ?? [];
+    const raw = (await pushVolumesToJobs(workerData)) ?? [];
     return toPublicJobVolumeResults(raw);
   } catch (error) {
     const message = workerErrorFormatter(error);
-    return jobs.map(({ job, node }) => ({ job, node, status: "failed", error: message }));
+    return targets.map(({ job, node }) => ({ job, node, status: "failed", error: message }));
   }
 }
 

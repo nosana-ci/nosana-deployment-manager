@@ -41,7 +41,11 @@ export const deploymentDuplicateHandler: RouteHandler<{
     const { deployment, revision } = await duplicateDeployment(
       source,
       active.job_definition,
-      { name: req.body.name ?? `${source.name} (copy)`, market: req.body.market },
+      {
+        name: req.body.name ?? `${source.name} (copy)`,
+        market: req.body.market,
+        knownS3VolumeNames: active.s3_volume_names,
+      },
       userId,
       created_at
     );

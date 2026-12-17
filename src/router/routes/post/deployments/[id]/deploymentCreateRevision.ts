@@ -5,10 +5,11 @@ import type { ClientSession } from "mongodb";
 import { ErrorMessages } from "../../../../../errors/index.js";
 import { withTransaction } from "../../../../../repositories/index.js";
 import {
+  countHotVolumes,
   extractS3Volumes,
   hasS3Volumes,
+  listDeploymentVolumeBindings,
   MAX_HOT_VOLUMES_PER_DEPLOYMENT,
-  resolveHotMountOps,
   upsertDeploymentVolumes,
 } from "../../../../../volumes/index.js";
 
@@ -98,15 +99,6 @@ async function persistRevisionAtomically(
   };
 }
 
-async function loadExistingVolumeBindings(
-  db: VolumeCollections,
-  deploymentId: string
-): Promise<Array<{ name: string; ops?: Array<{ id: string; target?: string; readonly?: boolean }> }>> {
-  if (!db.deployment_volumes?.find) return [];
-  const docs = await db.deployment_volumes.find({ deployment: deploymentId }).toArray();
-  return docs.map(({ name, ops }) => ({ name, ops }));
-}
-
 function exceedsRevisionHotVolumeLimit(
   existing: ReadonlyArray<{ name: string; ops?: Array<{ id: string; target?: string; readonly?: boolean }> }>,
   incomingNames: readonly string[],
@@ -116,11 +108,8 @@ function exceedsRevisionHotVolumeLimit(
   for (const name of incomingNames) {
     if (!byName.has(name)) byName.set(name, undefined);
   }
-  let hotCount = 0;
-  for (const [name, ops] of byName) {
-    if (resolveHotMountOps(name, ops, definition).length > 0) hotCount += 1;
-  }
-  return hotCount > MAX_HOT_VOLUMES_PER_DEPLOYMENT;
+  const merged = [...byName.entries()].map(([name, ops]) => ({ name, ops }));
+  return countHotVolumes(merged, definition) > MAX_HOT_VOLUMES_PER_DEPLOYMENT;
 }
 
 export const deploymentCreateRevisionHandler: RouteHandler<{
@@ -140,7 +129,7 @@ export const deploymentCreateRevisionHandler: RouteHandler<{
   }
 
   try {
-    const existingBindings = await loadExistingVolumeBindings(db, deployment.id);
+    const existingBindings = await listDeploymentVolumeBindings(db, deployment.id);
     const { volumes: incomingS3 } = extractS3Volumes(jobDefinition);
     if (exceedsRevisionHotVolumeLimit(existingBindings, Object.keys(incomingS3), jobDefinition)) {
       res.status(400).send({ error: ErrorMessages.deployments.VOLUME_LIMIT_REACHED });

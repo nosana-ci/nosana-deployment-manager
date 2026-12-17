@@ -7,6 +7,7 @@ import {
   loadDeploymentVolumeEntries,
   pushVolumesToJobs,
   resolveHotMountOps,
+  summarizeSyncedVolumes,
   type JobVolumeResult,
   type NodeMountPayload,
   type SyncedVolumeOutcome,
@@ -212,14 +213,7 @@ function mergeReconciledOutcomes(
   replacements: ReadonlyMap<string, SyncedVolumeOutcome>
 ): JobVolumeResult {
   const merged = original.map((entry) => replacements.get(entry.name) ?? entry);
-  const failures = merged.filter((v) => v.status === "failed");
-  if (failures.length > 0) {
-    const anyRetryable = failures.some((v) => v.retryable === true);
-    const error = failures.map((v) => `${v.name}: ${v.error ?? "failed"}`).join("; ");
-    return { job, node, status: "failed", retryable: anyRetryable, error, volumes: merged };
-  }
-  const anyMounted = merged.some((v) => v.status === "mounted");
-  return { job, node, status: anyMounted ? "mounted" : "already_mounted", volumes: merged };
+  return summarizeSyncedVolumes(job, node, merged);
 }
 
 async function settleSyncOutcome(
@@ -228,8 +222,6 @@ async function settleSyncOutcome(
   totalPayloads: number,
   result: JobVolumeResult | undefined
 ): Promise<TaskRunResult> {
-  const events = getRepository("events").collection;
-  const now = new Date();
   const mountedCount = result?.volumes
     ? result.volumes.filter((v) => v.status === "mounted" || v.status === "already_mounted").length
     : result?.status === "failed"
@@ -237,67 +229,61 @@ async function settleSyncOutcome(
       : totalPayloads;
 
   if (result?.status === "failed") {
-    const retriesSoFar = task.inflight_retries ?? 0;
-    const canRetry = result.retryable === true && retriesSoFar < MAX_SYNC_VOLUMES_RETRIES;
-    if (canRetry) {
-      const retryAfterMs = SYNC_RETRY_BASE_MS * Math.pow(2, retriesSoFar);
-      await events.insertOne({
-        deploymentId: task.deploymentId,
-        category: "Deployment",
-        type: "JOB_VOLUMES_SYNC_FAILED",
-        message: `Job ${job} mounted ${mountedCount}/${totalPayloads} volume(s), retrying: ${result.error ?? "unknown error"}`,
-        created_at: now,
-      });
-      return { outcome: "RETRY", successCount: mountedCount, retryAfterMs };
-    }
-
-    await events.insertOne({
-      deploymentId: task.deploymentId,
-      category: "Deployment",
-      type: "JOB_VOLUMES_SYNC_FAILED",
-      message: `Job ${job} mounted ${mountedCount}/${totalPayloads} volume(s); giving up on remaining error(s): ${result.error ?? "unknown error"}`,
-      created_at: now,
+    const errText = result.error ?? "unknown error";
+    return settleSyncFailure({
+      task,
+      retryable: result.retryable === true,
+      successCount: mountedCount,
+      retryMessage: `Job ${job} mounted ${mountedCount}/${totalPayloads} volume(s), retrying: ${errText}`,
+      giveUpMessage: `Job ${job} mounted ${mountedCount}/${totalPayloads} volume(s); giving up on remaining error(s): ${errText}`,
     });
-    return { outcome: "COMPLETED", successCount: mountedCount };
   }
 
-  await events.insertOne({
+  await getRepository("events").collection.insertOne({
     deploymentId: task.deploymentId,
     category: "Deployment",
     type: "JOB_VOLUMES_SYNCED",
     message: `Job ${job} mounted ${mountedCount}/${totalPayloads} deployment volume(s).`,
-    created_at: now,
+    created_at: new Date(),
   });
   return { outcome: "COMPLETED", successCount: mountedCount > 0 ? 1 : 0 };
 }
 
-async function settleUnexpectedError(
+function settleUnexpectedError(
   task: OutstandingTasksDocument,
   job: string,
   errorMessage: string
 ): Promise<TaskRunResult> {
-  const events = getRepository("events").collection;
-  const now = new Date();
+  return settleSyncFailure({
+    task,
+    retryable: true,
+    successCount: 0,
+    retryMessage: `Job ${job} volume sync error, retrying: ${errorMessage}`,
+    giveUpMessage: `Job ${job} volume sync failed; giving up: ${errorMessage}`,
+  });
+}
+
+async function settleSyncFailure(params: {
+  task: OutstandingTasksDocument;
+  retryable: boolean;
+  successCount: number;
+  retryMessage: string;
+  giveUpMessage: string;
+}): Promise<TaskRunResult> {
+  const { task, retryable, successCount, retryMessage, giveUpMessage } = params;
   const retriesSoFar = task.inflight_retries ?? 0;
+  const canRetry = retryable && retriesSoFar < MAX_SYNC_VOLUMES_RETRIES;
 
-  if (retriesSoFar < MAX_SYNC_VOLUMES_RETRIES) {
-    const retryAfterMs = SYNC_RETRY_BASE_MS * Math.pow(2, retriesSoFar);
-    await events.insertOne({
-      deploymentId: task.deploymentId,
-      category: "Deployment",
-      type: "JOB_VOLUMES_SYNC_FAILED",
-      message: `Job ${job} volume sync error, retrying: ${errorMessage}`,
-      created_at: now,
-    });
-    return { outcome: "RETRY", successCount: 0, retryAfterMs };
-  }
-
-  await events.insertOne({
+  await getRepository("events").collection.insertOne({
     deploymentId: task.deploymentId,
     category: "Deployment",
     type: "JOB_VOLUMES_SYNC_FAILED",
-    message: `Job ${job} volume sync failed; giving up: ${errorMessage}`,
-    created_at: now,
+    message: canRetry ? retryMessage : giveUpMessage,
+    created_at: new Date(),
   });
-  return { outcome: "COMPLETED", successCount: 0 };
+
+  if (canRetry) {
+    return { outcome: "RETRY", successCount, retryAfterMs: SYNC_RETRY_BASE_MS * Math.pow(2, retriesSoFar) };
+  }
+  return { outcome: "COMPLETED", successCount };
 }

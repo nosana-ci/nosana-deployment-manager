@@ -130,7 +130,7 @@ export async function duplicateDeploymentVolumes(
   },
   session?: ClientSession
 ): Promise<void> {
-  const hydrated = await listDeploymentVolumes(db, input.sourceDeployment);
+  const hydrated = await listDeploymentVolumes(db, input.sourceDeployment, session);
   if (hydrated.length === 0) return;
 
   const opts = session ? { session } : undefined;

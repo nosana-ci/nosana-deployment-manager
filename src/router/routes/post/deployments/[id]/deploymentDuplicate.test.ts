@@ -3,7 +3,11 @@ import fastify, { type FastifyInstance, type InjectOptions, type RouteHandler } 
 import type { WithId } from "mongodb";
 
 const pin = vi.fn(async () => "QmDuplicate");
+const withTransaction = vi.fn(async <T>(fn: (session: unknown) => Promise<T>) => fn({ id: "tx" }));
 vi.mock("../../../../../kit/index.js", () => ({ getKit: () => ({ ipfs: { pin } }) }));
+vi.mock("../../../../../repositories/index.js", () => ({
+  withTransaction: <T>(fn: (session: unknown) => Promise<T>) => withTransaction(fn),
+}));
 vi.mock("../../../../../config/index.js", () => ({
   getConfig: () => ({
     confidential_by_default: false,
@@ -63,6 +67,8 @@ const setDeployment: RouteHandler<{ Params: { deployment: string } }> = async (_
 const db = {
   revisions: { findOne: vi.fn(), insertOne: vi.fn() },
   deployments: { insertOne: vi.fn(), updateOne: vi.fn() },
+  deployment_volumes: { find: vi.fn(), insertMany: vi.fn() },
+  volumes: { find: vi.fn(), insertMany: vi.fn() },
 };
 
 async function buildServer(): Promise<FastifyInstance> {
@@ -93,6 +99,10 @@ describe("POST /deployments/:deployment/duplicate", () => {
     db.revisions.insertOne.mockReset().mockResolvedValue({ acknowledged: true });
     db.deployments.insertOne.mockReset().mockResolvedValue({ acknowledged: true });
     db.deployments.updateOne.mockReset().mockResolvedValue({ acknowledged: true });
+    db.deployment_volumes.find.mockReset().mockReturnValue({ sort: () => ({ toArray: async () => [] }) });
+    db.deployment_volumes.insertMany.mockReset().mockResolvedValue({ acknowledged: true });
+    db.volumes.find.mockReset().mockReturnValue({ toArray: async () => [] });
+    db.volumes.insertMany.mockReset().mockResolvedValue({ acknowledged: true });
     server = await buildServer();
   });
 
@@ -145,10 +155,12 @@ describe("POST /deployments/:deployment/duplicate", () => {
         deployment: NEW_ID,
         ipfs_definition_hash: "QmDuplicate",
         job_definition: expect.objectContaining({ deployment_id: NEW_ID }),
-      })
+      }),
+      { session: { id: "tx" } }
     );
     expect(db.deployments.insertOne).toHaveBeenCalledWith(
-      expect.objectContaining({ id: NEW_ID, status: "DRAFT", active_revision: 1 })
+      expect.objectContaining({ id: NEW_ID, status: "DRAFT", active_revision: 1 }),
+      { session: { id: "tx" } }
     );
     expect(db.revisions.insertOne.mock.invocationCallOrder[0]).toBeLessThan(
       db.deployments.insertOne.mock.invocationCallOrder[0]
@@ -166,11 +178,14 @@ describe("POST /deployments/:deployment/duplicate", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json().status).toBe("STARTING");
-    expect(db.deployments.insertOne).toHaveBeenCalledWith(expect.objectContaining({ status: "DRAFT" }));
+    expect(db.deployments.insertOne).toHaveBeenCalledWith(expect.objectContaining({ status: "DRAFT" }), {
+      session: { id: "tx" },
+    });
     expect(db.deployments.updateOne).toHaveBeenCalledWith(
       { id: NEW_ID, owner: OWNER },
       // A start always opens a new run (see startDeploymentUpdate).
-      { $set: { status: "STARTING", updated_at: expect.any(Date) }, $inc: { run: 1 } }
+      { $set: { status: "STARTING", updated_at: expect.any(Date) }, $inc: { run: 1 } },
+      { session: { id: "tx" } }
     );
     expect(db.deployments.insertOne.mock.invocationCallOrder[0]).toBeLessThan(
       db.deployments.updateOne.mock.invocationCallOrder[0]
@@ -182,7 +197,9 @@ describe("POST /deployments/:deployment/duplicate", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json().name).toBe("renamed");
-    expect(db.deployments.insertOne).toHaveBeenCalledWith(expect.objectContaining({ name: "renamed" }));
+    expect(db.deployments.insertOne).toHaveBeenCalledWith(expect.objectContaining({ name: "renamed" }), {
+      session: { id: "tx" },
+    });
   });
 
   it("places the copy on the market from the body when a market is given", async () => {
@@ -191,7 +208,9 @@ describe("POST /deployments/:deployment/duplicate", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.json().market).toBe(OTHER_MARKET);
-    expect(db.deployments.insertOne).toHaveBeenCalledWith(expect.objectContaining({ market: OTHER_MARKET }));
+    expect(db.deployments.insertOne).toHaveBeenCalledWith(expect.objectContaining({ market: OTHER_MARKET }), {
+      session: { id: "tx" },
+    });
   });
 
   it("rejects an empty market", async () => {
@@ -237,5 +256,38 @@ describe("POST /deployments/:deployment/duplicate", () => {
     expect(res.statusCode).toBe(500);
     expect(res.json()).toEqual({ error: "Failed to duplicate deployment." });
     expect(db.deployments.insertOne).not.toHaveBeenCalled();
+  });
+
+  it("clones the source deployment's attached volumes atomically inside the transaction", async () => {
+    db.deployment_volumes.find.mockReturnValue({
+      sort: () => ({
+        toArray: async () => [
+          { deployment: SOURCE, owner: OWNER, name: "datasets", volume_id: "vol-src" },
+        ],
+      }),
+    });
+    db.volumes.find.mockReturnValue({
+      toArray: async () => [
+        {
+          id: "vol-src",
+          owner: OWNER,
+          provider: "byo",
+          type: "s3",
+          config: { bucket: "b", iam: { region: "us-east-1", access_key_id: "k", secret_access_key: "s" } },
+        },
+      ],
+    });
+
+    const res = await duplicate();
+
+    expect(res.statusCode).toBe(200);
+    expect(db.volumes.insertMany).toHaveBeenCalledWith(
+      [expect.objectContaining({ owner: OWNER, provider: "byo", type: "s3" })],
+      { session: { id: "tx" } }
+    );
+    expect(db.deployment_volumes.insertMany).toHaveBeenCalledWith(
+      [expect.objectContaining({ deployment: NEW_ID, name: "datasets" })],
+      { session: { id: "tx" } }
+    );
   });
 });

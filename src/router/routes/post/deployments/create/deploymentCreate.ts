@@ -5,6 +5,7 @@ import { DeploymentStatus } from "@nosana/kit";
 
 import { ErrorMessages } from "../../../../../errors/index.js";
 import { encryptWithKey } from "../../../../../vault/encrypt.js";
+import { insertDeploymentVolumes, redactVolumeSecretsForLog } from "../../../../../volumes/index.js";
 import { getExtractApiKeyFromHeader } from "../../../../helper/doesHeaderContainKey.js";
 import { getOrCreateVault, storeVaultDocument, VaultNotFoundError } from "../../vaults/createSharedVault/createSharedVaultFactory.js";
 
@@ -29,7 +30,7 @@ export const deploymentCreateHandler: RouteHandler<{
   const { db } = res.locals;
   const userId = req.headers["x-user-id"];
 
-  req.log.debug("Received deployment creation request from user %s with body: %o, headers: %o", userId, req.body, req.headers);
+  req.log.debug("Received deployment creation request from user %s with body: %o, headers: %o", userId, redactVolumeSecretsForLog(req.body), req.headers);
 
   const apiKey = getExtractApiKeyFromHeader(req.headers);
 
@@ -77,17 +78,24 @@ export const deploymentCreateHandler: RouteHandler<{
 
     const created_at = new Date();
 
-    const { deployment, revision } = await createDeployment(
+    const { deployment, revision, volumes } = await createDeployment(
       req.body,
       vault,
       userId,
       created_at
     );
 
-    // Insert both documents atomically: a duplicate key or failed revision leaves neither.
+    // Insert all documents atomically: a duplicate key or failed write leaves none.
     await withTransaction(async (session) => {
       await db.deployments.insertOne(deployment, { session });
       await db.revisions.insertOne(revision, { session });
+      if (Object.keys(volumes).length > 0) {
+        await insertDeploymentVolumes(
+          db,
+          { deployment: deployment.id, owner: userId, volumes, created_at },
+          session
+        );
+      }
 
       // Keep the DRAFT -> STARTING update: the listener schedules work from updates.
       if (req.body.autostart) {

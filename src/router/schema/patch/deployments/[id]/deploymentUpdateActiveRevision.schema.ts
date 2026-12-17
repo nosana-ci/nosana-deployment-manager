@@ -60,6 +60,16 @@ export const DeploymentUpdateActiveRevisionSchema: FastifySchema = {
         },
       },
     },
+    409: {
+      description: "Conflict. Required S3 volumes referenced by the target revision are no longer attached.",
+      content: {
+        "application/json": {
+          schema: {
+            $ref: "Error",
+          },
+        },
+      },
+    },
     500: {
       description: "Internal Server Error.",
       content: {

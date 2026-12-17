@@ -279,3 +279,5 @@ export const TasksRepository = lazyRepository(NosanaCollections.TASKS);
 export const RevisionsRepository = lazyRepository(NosanaCollections.REVISIONS);
 export const ResultsRepository = lazyRepository(NosanaCollections.RESULTS);
 export const FrpsEndpointStatusRepository = lazyRepository(NosanaCollections.FRPS_ENDPOINT_STATUS);
+export const VolumesRepository = lazyRepository(NosanaCollections.VOLUMES);
+export const DeploymentVolumesRepository = lazyRepository(NosanaCollections.DEPLOYMENT_VOLUMES);

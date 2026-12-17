@@ -6,6 +6,7 @@ export * from "./deployments/[id]/deploymentDuplicate.js";
 export * from "./deployments/[id]/deploymentStart.js";
 export * from "./deployments/[id]/deploymentStop.js";
 export * from "./deployments/[id]/deploymentAddSshKeys/index.js";
+export * from "./deployments/[id]/deploymentAttachVolume/index.js";
 // Jobs
 export * from "./jobs/[id]/jobResults.js";
 // Webhooks

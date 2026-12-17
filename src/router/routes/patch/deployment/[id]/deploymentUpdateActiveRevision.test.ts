@@ -36,6 +36,7 @@ const setDeployment: RouteHandler<{ Params: { deployment: string } }> = async (_
 const db = {
   revisions: { findOne: vi.fn(), updateOne: vi.fn() },
   deployments: { updateOne: vi.fn() },
+  deployment_volumes: { find: vi.fn() },
 };
 
 async function buildServer(): Promise<FastifyInstance> {
@@ -63,6 +64,7 @@ describe("PATCH /deployments/:deployment/update-active-revision", () => {
     db.revisions.findOne.mockReset().mockResolvedValue({ revision: 1, job_definition: DEFINITION });
     db.revisions.updateOne.mockReset().mockResolvedValue({ acknowledged: true });
     db.deployments.updateOne.mockReset().mockResolvedValue({ acknowledged: true, matchedCount: 1 });
+    db.deployment_volumes.find.mockReset().mockReturnValue({ toArray: async () => [] });
     server = await buildServer();
   });
 
@@ -154,5 +156,40 @@ describe("PATCH /deployments/:deployment/update-active-revision", () => {
     expect(res.statusCode).toBe(400);
     expect(pin).not.toHaveBeenCalled();
     expect(db.deployments.updateOne).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 when rolling back to a revision whose required S3 volume was detached", async () => {
+    deploymentDoc.confidential = true;
+    db.revisions.findOne.mockResolvedValue({
+      revision: 1,
+      job_definition: DEFINITION,
+      s3_volume_names: ["datasets", "models"],
+    });
+    db.deployment_volumes.find.mockReturnValue({
+      toArray: async () => [{ name: "datasets" }],
+    });
+
+    const res = await activate(1);
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error).toContain("models");
+    expect(db.deployments.updateOne).not.toHaveBeenCalled();
+  });
+
+  it("allows rolling back when all required S3 volumes are still attached", async () => {
+    deploymentDoc.confidential = true;
+    db.revisions.findOne.mockResolvedValue({
+      revision: 1,
+      job_definition: DEFINITION,
+      s3_volume_names: ["datasets"],
+    });
+    db.deployment_volumes.find.mockReturnValue({
+      toArray: async () => [{ name: "datasets" }],
+    });
+
+    const res = await activate(1);
+
+    expect(res.statusCode).toBe(200);
+    expect(db.deployments.updateOne).toHaveBeenCalledOnce();
   });
 });

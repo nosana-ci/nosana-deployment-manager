@@ -1,7 +1,7 @@
 import crypto from "crypto";
 
 import { getConfig } from "../config/index.js";
-import { algorithm, salt, separator } from "./index.js";
+import { algorithm, deriveVaultKey, separator } from "./index.js";
 
 export function decryptWithKey(value: string): string {
   const password = getConfig().vault_key;
@@ -11,7 +11,7 @@ export function decryptWithKey(value: string): string {
 
   const iv = Buffer.from(ivHex, 'hex');
   const authTag = Buffer.from(authTagHex, 'hex');
-  const key = crypto.scryptSync(password, salt, 32);
+  const key = deriveVaultKey(password);
 
   const decipher = crypto.createDecipheriv(algorithm, key, iv);
   decipher.setAuthTag(authTag);

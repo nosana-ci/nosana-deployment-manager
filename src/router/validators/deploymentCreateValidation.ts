@@ -7,12 +7,22 @@ import {
 import { FastifySchema } from "fastify";
 
 import { validateSshPublicKeys } from "../../ssh/index.js";
+import { validateS3Volume } from "../../volumes/index.js";
 import { jobDefinitionErrors } from "./jobDefinitionValidation.js";
+
+function validateTopLevelVolumes(volumes: DeploymentCreateBody["volumes"]): string[] {
+  if (!volumes) return [];
+  for (const [name, volume] of Object.entries(volumes)) {
+    const volumeError = validateS3Volume(name, volume);
+    if (volumeError) return [`volumes.${name}: ${volumeError}`];
+  }
+  return [];
+}
 
 /**
  * Why a create body would be rejected, one entry per problem; empty when it is valid.
  * Checks run in order (the body's shape, its fields, the job definition with the Kit's
- * validator, then SSH keys) and stop at the first group that fails.
+ * validator, then SSH keys and top-level volumes) and stop at the first group that fails.
  */
 function deploymentCreateErrors(data: unknown): string[] {
   if (typeof data !== "object" || data === null || Array.isArray(data)) {
@@ -34,7 +44,7 @@ function deploymentCreateErrors(data: unknown): string[] {
     if (topLevelSshError) return [`ssh_public_keys: ${topLevelSshError}`];
   }
 
-  return [];
+  return validateTopLevelVolumes(body.volumes);
 }
 
 export const deploymentCreateValidation: FastifySchemaCompiler<FastifySchema> =

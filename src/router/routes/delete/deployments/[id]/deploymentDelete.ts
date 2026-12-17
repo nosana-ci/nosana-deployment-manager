@@ -4,6 +4,7 @@ import { DeploymentStatus } from "../../../../../types/index.js";
 import type { HeadersSchema } from "../../../../schema/index.schema.js";
 import type { DeploymentDeleteError } from "../../../../schema/delete/index.schema.js";
 import { withTransaction } from "../../../../../repositories/index.js";
+import { deleteAllDeploymentVolumes } from "../../../../../volumes/index.js";
 
 export const deploymentDeleteHandler: RouteHandler<{
   Params: { deployment: string };
@@ -49,6 +50,9 @@ export const deploymentDeleteHandler: RouteHandler<{
         { deploymentId: deployment.id },
         { session }
       );
+
+      // Delete deployment volume bindings and any unreferenced BYO volumes
+      await deleteAllDeploymentVolumes(db, deployment.id, session);
 
       // Delete deployment
       await db.deployments.deleteOne(

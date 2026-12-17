@@ -10,6 +10,7 @@ export const TaskType = {
   EXTEND: "EXTEND",
   STOP: "STOP",
   UPDATE: "UPDATE",
+  SYNC_VOLUMES: "SYNC_VOLUMES",
 } as const;
 
 export type TaskType = (typeof TaskType)[keyof typeof TaskType];

@@ -13,8 +13,10 @@ export type RevisionDocument = {
    * keys from when it was last active; activation refreshes it.
    */
   ipfs_definition_hash: string;
-  /** The definition as stored — always WITHOUT `ssh` (split off at write time). */
+  /** The definition as stored — always WITHOUT `ssh` or S3 `volumes` (split off at write time). */
   job_definition: JobDefinition;
+  /** Logical names of S3 volumes referenced by this revision's `op.args.volumes` (no credentials). */
+  s3_volume_names?: string[];
   created_at: Date;
 };
 

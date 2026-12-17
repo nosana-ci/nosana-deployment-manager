@@ -7,3 +7,4 @@ export * from "./deployment/[id]/deploymentUpdateRequirements.js";
 export * from "./deployment/[id]/deploymentUpdateSchedule.js";
 export * from "./deployment/[id]/deploymentUpdateStartupTimeout.js";
 export * from "./deployment/[id]/deploymentUpdateTimeout.js";
+export * from "./deployment/[id]/deploymentUpdateVolume/index.js";

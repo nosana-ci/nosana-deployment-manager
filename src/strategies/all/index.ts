@@ -10,3 +10,4 @@ export * from "./jobEndpointStatusUpdate.js";
 export * from "./jobExtensionRejectedUpdate.js";
 export * from "./jobRunningExtendUpdate.js";
 export * from "./jobRunningOutdatedRevisionUpdate.js";
+export * from "./jobRunningVolumesSync.js";

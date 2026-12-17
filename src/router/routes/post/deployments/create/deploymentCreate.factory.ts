@@ -1,12 +1,17 @@
 import { generateKeyPairSigner } from "@solana/signers";
 import type { UpdateFilter } from "mongodb";
 import { createHash, getExposeIdHash, getExposePorts } from "@nosana/kit";
-import type { JobDefinition, Operation, OperationArgsMap } from "@nosana/kit";
+import type { JobDefinition, Operation, OperationArgsMap, S3VolumeDefinition } from "@nosana/kit";
 
 import { getKit } from "../../../../../kit/index.js";
 import { createConfidentialJobDefinition } from "../../../../../definitions/confidential.jobdefinition.js";
 import { getConfig, setConfig } from "../../../../../config/index.js";
 import { extractSsh, injectSsh } from "../../../../../ssh/index.js";
+import {
+  collectReferencedOpVolumeNames,
+  extractS3Volumes,
+  mergeTopLevelVolumes,
+} from "../../../../../volumes/index.js";
 import { DeploymentCreateBody } from "../../../../schema/post/index.schema.js";
 import { resolveRotationTime } from "./resolveRotationTime.js";
 
@@ -116,10 +121,20 @@ export async function createNewDeploymentRevision(
   deployment: string,
   vault: string,
   submittedJobDefinition: JobDefinition,
-  options: { confidential: boolean; currentPublicKeys?: string[] }
-): Promise<{ revision: RevisionDocument, endpoints: Endpoint[], ssh_public_keys?: string[] }> {
+  options: {
+    confidential: boolean;
+    currentPublicKeys?: string[];
+    knownS3VolumeNames?: readonly string[];
+  }
+): Promise<{
+  revision: RevisionDocument;
+  endpoints: Endpoint[];
+  ssh_public_keys?: string[];
+  s3_volumes: Record<string, S3VolumeDefinition>;
+}> {
   const kit = getKit();
-  const { jobDefinition, public_keys = options.currentPublicKeys } = extractSsh(submittedJobDefinition);
+  const { jobDefinition: sshStripped, public_keys = options.currentPublicKeys } = extractSsh(submittedJobDefinition);
+  const { jobDefinition, volumes: s3_volumes } = extractS3Volumes(sshStripped);
 
   const endpoints: Endpoint[] = createDeploymentRevisionEndpoints(
     deployment,
@@ -135,6 +150,11 @@ export async function createNewDeploymentRevision(
       trigger: "deployment-manager",
     },
   }
+
+  const allS3Names = new Set([...Object.keys(s3_volumes), ...(options.knownS3VolumeNames ?? [])]);
+  const referencedS3Names = [...collectReferencedOpVolumeNames(jobDefinition)].filter((name) =>
+    allS3Names.has(name)
+  );
 
   const ssh_public_keys = public_keys?.length ? public_keys : undefined;
   // API-only processes do not initialize the placeholder at startup.
@@ -152,9 +172,11 @@ export async function createNewDeploymentRevision(
       deployment: deployment,
       ipfs_definition_hash: newIpfsHash,
       job_definition: finalJobDefinition,
+      ...(referencedS3Names.length > 0 && { s3_volume_names: referencedS3Names }),
       created_at: new Date(),
     }, endpoints,
     ssh_public_keys,
+    s3_volumes,
   };
 }
 
@@ -187,27 +209,16 @@ function buildDeploymentDocument(
   }
 }
 
-export async function createDeployment(
+function buildDeploymentBaseFields(
+  id: string,
   body: DeploymentCreateBody,
   vault: string,
   owner: string,
   created_at: Date
-): Promise<{ deployment: DeploymentDocument; revision: RevisionDocument }> {
-  const {
-    name,
-    market,
-    requirements,
-    job_definition,
-    replicas,
-    confidential,
-    timeout,
-    ssh_public_keys,
-    idempotency_key,
-  } = body;
-  const { address } = await generateKeyPairSigner();
-
-  const baseFields: Omit<DeploymentDocumentBase, "endpoints"> = {
-    id: address.toString(),
+): Omit<DeploymentDocumentBase, "endpoints"> {
+  const { name, market, requirements, replicas, confidential, timeout, idempotency_key } = body;
+  return {
+    id,
     ...(idempotency_key && { idempotency_key }),
     vault,
     name,
@@ -222,8 +233,23 @@ export async function createDeployment(
     created_at,
     updated_at: created_at,
   };
+}
 
-  const { revision, endpoints, ssh_public_keys: storedPublicKeys } = await createNewDeploymentRevision(
+export async function createDeployment(
+  body: DeploymentCreateBody,
+  vault: string,
+  owner: string,
+  created_at: Date
+): Promise<{
+  deployment: DeploymentDocument;
+  revision: RevisionDocument;
+  volumes: Record<string, S3VolumeDefinition>;
+}> {
+  const { job_definition, ssh_public_keys, volumes: topLevelVolumes } = body;
+  const { address } = await generateKeyPairSigner();
+  const baseFields = buildDeploymentBaseFields(address.toString(), body, vault, owner, created_at);
+
+  const { revision, endpoints, ssh_public_keys: storedPublicKeys, s3_volumes } = await createNewDeploymentRevision(
     0,
     baseFields.id,
     vault,
@@ -232,13 +258,22 @@ export async function createDeployment(
     ssh_public_keys
       ? injectSsh(job_definition as JobDefinition, ssh_public_keys)
       : (job_definition as JobDefinition),
-    { confidential: baseFields.confidential }
+    {
+      confidential: baseFields.confidential,
+      knownS3VolumeNames: topLevelVolumes ? Object.keys(topLevelVolumes) : undefined,
+    }
   );
   if (storedPublicKeys) baseFields.ssh_public_keys = storedPublicKeys;
+
+  const volumes = mergeTopLevelVolumes(
+    s3_volumes,
+    topLevelVolumes as Record<string, S3VolumeDefinition> | undefined
+  );
 
   return {
     deployment: buildDeploymentDocument({ ...baseFields, endpoints }, body),
     revision,
+    volumes,
   };
 }
 

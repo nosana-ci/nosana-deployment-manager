@@ -43,6 +43,16 @@ export const RUNNING_STATUSES: readonly DeploymentStatus[] = [
  * active revision; a run missing on either side (from before runs were
  * counted) as the current run.
  */
+function isStopWanted(
+  task: Pick<TaskDocument, "active_revision" | "stop_targets">,
+  deployment: Pick<DeploymentDocument, "active_revision">
+): boolean {
+  return (
+    task.stop_targets != null ||
+    (task.active_revision ?? deployment.active_revision) === deployment.active_revision
+  );
+}
+
 export function isTaskWanted(
   task: Pick<TaskDocument, "task" | "active_revision" | "run" | "stop_targets">,
   deployment: Pick<DeploymentDocument, "status" | "active_revision" | "run">,
@@ -55,14 +65,12 @@ export function isTaskWanted(
     case TaskType.LIST:
       return running && sameRun;
     case TaskType.EXTEND:
+    case TaskType.SYNC_VOLUMES:
       return running && jobActive;
     case TaskType.UPDATE:
       return running;
     case TaskType.STOP:
-      return (
-        task.stop_targets != null ||
-        (task.active_revision ?? deployment.active_revision) === deployment.active_revision
-      );
+      return isStopWanted(task, deployment);
   }
 }
 
@@ -102,7 +110,7 @@ export async function checkTaskWanted(task: TaskDocument): Promise<boolean> {
   if (!deployment) return false;
 
   const jobActive =
-    task.task === TaskType.EXTEND && task.job
+    (task.task === TaskType.EXTEND || task.task === TaskType.SYNC_VOLUMES) && task.job
       ? (await getRepository("jobs").count({ job: task.job, state: { $in: [...ACTIVE_JOB_STATES] } })) > 0
       : true;
 

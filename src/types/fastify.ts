@@ -1,8 +1,10 @@
+import type { JobState as KitJobState } from "@nosana/kit";
 import type { WithId } from "mongodb";
 
 import type {
   DeploymentCollection,
   DeploymentDocument,
+  DeploymentVolumesCollection,
   EventsCollection,
   JobResultsCollection,
   JobsCollection,
@@ -10,6 +12,7 @@ import type {
   TasksCollection,
   VaultCollection,
   VaultDocument,
+  VolumesCollection,
 } from "./index.js";
 import type { DeploymentWatchers } from "../router/stream/deploymentWatchers.js";
 
@@ -21,6 +24,7 @@ declare module "fastify" {
     locals: {
       deployment?: WithId<DeploymentDocument>;
       vault?: VaultDocument;
+      onchainJobState?: KitJobState;
       deploymentWatchers: DeploymentWatchers;
       db: {
         deployments: DeploymentCollection;
@@ -30,6 +34,8 @@ declare module "fastify" {
         tasks: TasksCollection;
         revisions: RevisionCollection;
         results: JobResultsCollection;
+        volumes: VolumesCollection;
+        deployment_volumes: DeploymentVolumesCollection;
       };
     };
   }

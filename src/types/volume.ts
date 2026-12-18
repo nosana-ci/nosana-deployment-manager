@@ -48,10 +48,10 @@ export type VolumeDocument = {
 
 export type VolumesCollection = Collection<VolumeDocument>;
 
-/** Where one operation sees a deployment volume; the target defaults to `/mnt/nosana/volumes/<name>`. */
+/** Where one operation sees a deployment volume. */
 export type VolumeOpTarget = {
   id: string;
-  target?: string;
+  target: string;
   readonly?: boolean;
 };
 
@@ -67,7 +67,7 @@ export type DeploymentVolumeDocument = {
   owner: string;
   name: string;
   volume_id: string;
-  /** Optional explicit per-op targets for `/volumes`; defaults to eligible container/run ops. */
+  /** Where each operation sees the volume; without them it is mounted only where the job definition mounts it. */
   ops?: VolumeOpTarget[];
   created_at: Date;
   updated_at: Date;

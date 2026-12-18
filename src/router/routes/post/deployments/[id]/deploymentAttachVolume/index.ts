@@ -72,7 +72,7 @@ export const deploymentAttachVolumeHandler: RouteHandler<{
 
   try {
     const definition = await loadActiveRevisionDefinition(db, deployment.id, deployment.active_revision);
-    const opsError = validateOpsAgainstDefinition(ops, name, definition);
+    const opsError = validateOpsAgainstDefinition(ops, definition);
     if (opsError) {
       res.status(400).send({ error: opsError });
       return;

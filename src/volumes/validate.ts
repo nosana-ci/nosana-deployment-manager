@@ -83,11 +83,10 @@ export function validateJobDefinitionVolumes(
 /**
  * Validates the `ops` a deployment volume is mounted in: each names a distinct
  * `container/run` operation of `containerOpIds` (when known) and a target the
- * kit's `volumeTargetProblem` accepts, defaulting to `defaultTarget`.
+ * kit's `volumeTargetProblem` accepts.
  */
 export function validateVolumeOpTargets(
   ops: readonly VolumeOpTarget[],
-  defaultTarget: string,
   containerOpIds?: ReadonlySet<string>
 ): string | null {
   if (ops.length === 0) {
@@ -96,7 +95,7 @@ export function validateVolumeOpTargets(
 
   const seen = new Set<string>();
   for (const entry of ops) {
-    const error = validateSingleOpTarget(entry, defaultTarget, seen, containerOpIds);
+    const error = validateSingleOpTarget(entry, seen, containerOpIds);
     if (error) return error;
   }
   return null;
@@ -104,7 +103,6 @@ export function validateVolumeOpTargets(
 
 function validateSingleOpTarget(
   entry: VolumeOpTarget,
-  defaultTarget: string,
   seen: Set<string>,
   containerOpIds?: ReadonlySet<string>
 ): string | null {
@@ -120,9 +118,8 @@ function validateSingleOpTarget(
     return `Unknown container/run operation "${entry.id}" in active revision.`;
   }
 
-  const target = entry.target ?? defaultTarget;
-  const problem = volumeTargetProblem(target);
-  return problem ? `Invalid target "${String(target)}" for operation "${entry.id}": ${problem}` : null;
+  const problem = volumeTargetProblem(entry.target);
+  return problem ? `Invalid target "${String(entry.target)}" for operation "${entry.id}": ${problem}` : null;
 }
 
 function validateS3Auth(name: string, raw: unknown): string | null {

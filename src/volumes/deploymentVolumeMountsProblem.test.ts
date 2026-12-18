@@ -51,7 +51,7 @@ describe("deploymentVolumeMountsProblem", () => {
   });
 
   it("refuses more volumes than a job takes", () => {
-    const entries = Array.from({ length: 11 }, (_, index) => ({ name: `volume-${index}` }));
+    const entries = Array.from({ length: 11 }, (_, index) => ({ name: `volume-${index}`, ops: [{ id: "trainer", target: `/volume-${index}` }] }));
     expect(deploymentVolumeMountsProblem(DEFINITION, entries)).toBe(
       ErrorMessages.deployments.VOLUME_LIMIT_REACHED
     );

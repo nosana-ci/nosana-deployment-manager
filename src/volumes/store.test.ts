@@ -154,11 +154,11 @@ describe("volume store and lifecycleStore", () => {
       deployment: "dep-1",
       name: "data",
       volume: S3_B,
-      ops: [{ id: "trainer", readonly: true }],
+      ops: [{ id: "trainer", target: "/data", readonly: true }],
       now,
     });
 
     expect(updated?.binding).not.toHaveProperty("hot_mount");
-    expect(updated?.binding.ops).toEqual([{ id: "trainer", readonly: true }]);
+    expect(updated?.binding.ops).toEqual([{ id: "trainer", target: "/data", readonly: true }]);
   });
 });

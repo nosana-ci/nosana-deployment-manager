@@ -102,6 +102,7 @@ describe("PATCH /deployments/:deployment/volumes/:name", () => {
       owner: OWNER,
       name: "datasets",
       volume_id: "vol-1",
+      ops: [{ id: "trainer", target: "/mnt/nosana/volumes/datasets" }],
       created_at: NOW,
       updated_at: NOW,
     });
@@ -174,7 +175,7 @@ describe("PATCH /deployments/:deployment/volumes/:name", () => {
   it("returns 404 when the volume is not attached to the deployment", async () => {
     db.deployment_volumes.findOne.mockResolvedValue(null);
 
-    const res = await patch({ ops: [{ id: "trainer", readonly: true }] });
+    const res = await patch({ ops: [{ id: "trainer", target: "/data", readonly: true }] });
     expect(res.statusCode).toBe(404);
     expect(spawned).toHaveLength(0);
   });

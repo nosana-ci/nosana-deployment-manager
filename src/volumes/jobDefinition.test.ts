@@ -103,7 +103,7 @@ describe("volumes jobDefinition helpers", () => {
     const served = injectDeploymentVolumes(stored, [
       { name: "datasets", volume: S3_DATASETS },
       { name: "models", volume: S3_MODELS, ops: [{ id: "evaluator", target: "/home/models", readonly: true }] },
-      { name: "logs", volume: S3_DATASETS },
+      { name: "logs", volume: S3_DATASETS, ops: [{ id: "trainer", target: "/mnt/nosana/volumes/logs" }, { id: "evaluator", target: "/mnt/nosana/volumes/logs" }] },
     ]);
 
     expect(served.volumes).toEqual({

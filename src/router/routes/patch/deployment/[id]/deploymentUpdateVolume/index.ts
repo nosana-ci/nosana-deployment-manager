@@ -77,7 +77,7 @@ export const deploymentUpdateVolumeHandler: RouteHandler<{
   try {
     const definition = await loadActiveRevisionDefinition(db, deployment.id, deployment.active_revision);
     const opsError =
-      validateOpsAgainstDefinition(ops, name, definition) ??
+      validateOpsAgainstDefinition(ops, definition) ??
       (ops ? await updatedOpsMountsProblem(db, deployment.id, { name, ops }, definition) : null);
     if (opsError) {
       res.status(400).send({ error: opsError });

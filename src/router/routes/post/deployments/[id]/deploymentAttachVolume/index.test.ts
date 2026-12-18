@@ -67,6 +67,7 @@ const DEFINITION = {
 };
 
 const VALID_BODY = {
+  ops: [{ id: "trainer", target: "/mnt/nosana/volumes/datasets" }, { id: "evaluator", target: "/mnt/nosana/volumes/datasets" }],
   name: "datasets",
   volume: {
     type: "s3",
@@ -144,6 +145,16 @@ describe("POST /deployments/:deployment/volumes", () => {
       payload,
     });
 
+  it.each([undefined, [], [{ id: "trainer" }], [{ id: "trainer", target: "" }]])(
+    "rejects missing operations or mount paths before persisting: %j",
+    async (ops) => {
+      const res = await attach({ ...VALID_BODY, ops });
+      expect(res.statusCode).toBe(400);
+      expect(db.volumes.insertOne).not.toHaveBeenCalled();
+      expect(spawned).toHaveLength(0);
+    }
+  );
+
   it("persists the encrypted volume and mounts it per job using each job's own revision", async () => {
     const jobA = "A".repeat(44);
     const jobB = "B".repeat(44);
@@ -155,7 +166,7 @@ describe("POST /deployments/:deployment/volumes", () => {
       toArray: async () => [
         {
           revision: 1,
-          job_definition: { version: "0.1", ops: [{ type: "container/run", id: "legacy-op", args: { image: "img" } }] },
+          job_definition: { version: "0.1", ops: [{ type: "container/run", id: "trainer", args: { image: "img" } }] },
         },
       ],
     });
@@ -198,7 +209,7 @@ describe("POST /deployments/:deployment/volumes", () => {
             payload: {
               name: "datasets",
               volume: VALID_BODY.volume,
-              ops: [{ id: "legacy-op", target: "/mnt/nosana/volumes/datasets", readonly: false }],
+              ops: [{ id: "trainer", target: "/mnt/nosana/volumes/datasets", readonly: false }],
             },
           },
         ],
@@ -225,6 +236,7 @@ describe("POST /deployments/:deployment/volumes", () => {
       deployment: DEPLOYMENT,
       name: `vol-${i}`,
       volume_id: `id-${i}`,
+      ops: [{ id: "trainer", target: `/vol-${i}` }],
     }));
     const volumes = bindings.map((b) => ({ id: b.volume_id }));
     db.deployment_volumes.find.mockReturnValue({ sort: () => ({ toArray: async () => bindings }) });
@@ -274,7 +286,7 @@ describe("POST /deployments/:deployment/volumes", () => {
   });
 
   it("rejects unknown ops in explicit ops list with 400", async () => {
-    const res = await attach({ ...VALID_BODY, ops: [{ id: "nonexistent" }] });
+    const res = await attach({ ...VALID_BODY, ops: [{ id: "nonexistent", target: "/data" }] });
 
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toContain("Unknown");

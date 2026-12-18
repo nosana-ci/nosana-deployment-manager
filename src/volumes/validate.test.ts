@@ -26,13 +26,13 @@ describe("volume validation", () => {
 
   it("accepts absolute op targets the node accepts", () => {
     for (const target of ["/mnt/nosana/volumes/datasets", "/home/data", "/opt/models/v2", "/mnt"]) {
-      expect(validateVolumeOpTargets([{ id: "trainer", target }], "/mnt/nosana/volumes/datasets")).toBeNull();
+      expect(validateVolumeOpTargets([{ id: "trainer", target }])).toBeNull();
     }
   });
 
   it("refuses op targets the node refuses, saying why", () => {
     const refusal = (target: string) =>
-      validateVolumeOpTargets([{ id: "trainer", target }], "/mnt/nosana/volumes/datasets");
+      validateVolumeOpTargets([{ id: "trainer", target }]);
     expect(refusal("/proc/sys")).toBe(
       'Invalid target "/proc/sys" for operation "trainer": A volume cannot be mounted on, over or under /proc.'
     );
@@ -121,11 +121,11 @@ describe("volume validation", () => {
   it("checks op entries against the active revision's container/run operations", () => {
     const containerOpIds = new Set(["trainer", "evaluator"]);
     const check = (ops: Parameters<typeof validateVolumeOpTargets>[0]) =>
-      validateVolumeOpTargets(ops, "/mnt/nosana/volumes/datasets", containerOpIds);
+      validateVolumeOpTargets(ops, containerOpIds);
 
-    expect(check([{ id: "trainer" }])).toBeNull();
-    expect(check([{ id: "unknown" }])).toContain("Unknown");
-    expect(check([{ id: "trainer" }, { id: "trainer" }])).toContain("Duplicate");
+    expect(check([{ id: "trainer", target: "/data" }])).toBeNull();
+    expect(check([{ id: "unknown", target: "/data" }])).toContain("Unknown");
+    expect(check([{ id: "trainer", target: "/data" }, { id: "trainer", target: "/data" }])).toContain("Duplicate");
     expect(check([])).toContain("at least one");
   });
 });

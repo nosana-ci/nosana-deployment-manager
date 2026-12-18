@@ -1,4 +1,4 @@
-import { defaultVolumeTarget, type JobDefinition, type S3VolumeDefinition } from "@nosana/kit";
+import type { JobDefinition, S3VolumeDefinition } from "@nosana/kit";
 
 import { JobState, type Collections, type VolumeOpTarget } from "../types/index.js";
 import type { JobVolumeResultReply } from "../router/schema/components/volume.schema.js";
@@ -50,12 +50,11 @@ export async function loadRunningJobsWithNode(
 
 export function validateOpsAgainstDefinition(
   ops: readonly VolumeOpTarget[] | undefined,
-  volumeName: string,
   definition: JobDefinition | undefined
 ): string | null {
   if (ops === undefined) return null;
   const containerOpIds = definition ? collectContainerOpIds(definition) : undefined;
-  return validateVolumeOpTargets(ops, defaultVolumeTarget(volumeName), containerOpIds);
+  return validateVolumeOpTargets(ops, containerOpIds);
 }
 
 /**
@@ -88,7 +87,7 @@ export async function pushMountOrSwapToRunningJobs(params: {
   const targets: JobTargetWithPayload[] = [];
   for (const { job, node, revision } of running) {
     const def = (revision !== undefined ? definitionsByRevision.get(revision) : undefined) ?? params.activeDefinition;
-    const resolvedOps = resolveVolumeOps(params.name, params.ops, def);
+    const resolvedOps = resolveVolumeOps(params.ops, def);
     if (resolvedOps.length === 0) continue;
     targets.push({ job, node, payload: { name: params.name, volume: params.volume, ops: resolvedOps } });
   }

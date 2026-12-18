@@ -103,7 +103,7 @@ export function resolveDeploymentMountsByOp(
 ): Map<string, Volume[]> {
   const mountsByOp = new Map<string, Volume[]>();
   for (const { name, ops } of entries) {
-    for (const { id, target, readonly } of resolveVolumeOps(name, ops, jobDefinition)) {
+    for (const { id, target, readonly } of resolveVolumeOps(ops, jobDefinition)) {
       mountsByOp.set(id, [...(mountsByOp.get(id) ?? []), { name, dest: target, readonly }]);
     }
   }

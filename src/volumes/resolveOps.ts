@@ -1,4 +1,4 @@
-import { defaultVolumeTarget, type JobDefinition } from "@nosana/kit";
+import type { JobDefinition } from "@nosana/kit";
 
 import type { VolumeOpTarget } from "../types/index.js";
 
@@ -39,30 +39,19 @@ export function collectReferencedOpVolumeNames(definition?: JobDefinition): Set<
 }
 
 /**
- * Where each operation of `definition` sees the deployment volume
- * `volumeName`: the given `explicitOps` that name an operation in
- * `definition`, at the volume's default target unless one is given, or, when
- * `explicitOps` is omitted, every `container/run` operation at the default
- * target. A volume the definition already mounts in one of its operations
- * itself is left to the definition and resolves to no operations.
+ * Where each operation of `definition` sees a deployment volume: exactly the
+ * `ops` it was attached with that name an operation of `definition`. A volume
+ * attached without `ops`, such as one a revision declares, is mounted only
+ * where the definition's own `op.args.volumes` mount it.
  */
 export function resolveVolumeOps(
-  volumeName: string,
-  explicitOps: readonly VolumeOpTarget[] | undefined,
+  ops: readonly VolumeOpTarget[] | undefined,
   definition?: JobDefinition
 ): ResolvedOpMountTarget[] {
   const containerOpIds = collectContainerOpIds(definition);
-  if (explicitOps && explicitOps.length > 0) {
-    return explicitOps
-      .filter((entry) => !definition || containerOpIds.has(entry.id))
-      .map((entry) => ({
-        id: entry.id,
-        target: entry.target ?? defaultVolumeTarget(volumeName),
-        readonly: entry.readonly === true,
-      }));
-  }
-  if (collectReferencedOpVolumeNames(definition).has(volumeName)) return [];
-  return [...containerOpIds].map((id) => ({ id, target: defaultVolumeTarget(volumeName), readonly: false }));
+  return (ops ?? [])
+    .filter((entry) => !definition || containerOpIds.has(entry.id))
+    .map((entry) => ({ id: entry.id, target: entry.target, readonly: entry.readonly === true }));
 }
 
 /**
@@ -76,6 +65,6 @@ export function countMountedVolumes(
 ): number {
   const referenced = collectReferencedOpVolumeNames(definition);
   return entries.filter(
-    ({ name, ops }) => referenced.has(name) || resolveVolumeOps(name, ops, definition).length > 0
+    ({ name, ops }) => referenced.has(name) || resolveVolumeOps(ops, definition).length > 0
   ).length;
 }

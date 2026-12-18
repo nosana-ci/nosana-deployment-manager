@@ -54,14 +54,12 @@ export type DeploymentVolumesMap = Static<typeof DeploymentVolumesMapSchema>;
 /** Where one operation sees a deployment volume: an `op.args.volumes` entry in its jobs, and a node Job API `POST /volumes` `ops` entry. */
 export const VolumeOpTargetSchema = Type.Object({
   id: Type.String({ minLength: 1, description: "ID of a `container/run` operation in the active revision." }),
-  target: Type.Optional(
-    Type.String({
-      minLength: 1,
-      maxLength: VOLUME_TARGET_MAX_LENGTH,
-      description:
-        "Absolute path in the operation's container where it sees the volume, mounted over whatever is there (defaults to `/mnt/nosana/volumes/<name>`): not `/`, not on, over or under `/proc`, `/sys` or `/dev`, and not on, over or under another volume of the operation. See `volumeTargetProblem` in `@nosana/kit`.",
-    })
-  ),
+  target: Type.String({
+    minLength: 1,
+    maxLength: VOLUME_TARGET_MAX_LENGTH,
+    description:
+      "Absolute path in the operation's container where it sees the volume, mounted over whatever is there: not `/`, not on, over or under `/proc`, `/sys` or `/dev`, and not on, over or under another volume of the operation. See `volumeTargetProblem` in `@nosana/kit`.",
+  }),
   readonly: Type.Optional(Type.Boolean({ description: "Mount read-only when true. Defaults to false." })),
 });
 
@@ -118,13 +116,10 @@ export type JobVolumeResultReply = Static<typeof JobVolumeResultSchema>;
 export const AttachDeploymentVolumeBodySchema = Type.Object({
   name: VolumeNameSchema,
   volume: S3VolumeDefinitionSchema,
-  ops: Type.Optional(
-    Type.Array(VolumeOpTargetSchema, {
-      minItems: 1,
-      description:
-        "Operations to mount this volume into, and where each sees it. Omit to mount it into every `container/run` op at `/mnt/nosana/volumes/<name>`, unless the job definition mounts it itself.",
-    })
-  ),
+  ops: Type.Array(VolumeOpTargetSchema, {
+    minItems: 1,
+    description: "Operations to mount this volume into, and the absolute path where each sees it.",
+  }),
 });
 
 export type AttachDeploymentVolumeBody = Static<typeof AttachDeploymentVolumeBodySchema>;

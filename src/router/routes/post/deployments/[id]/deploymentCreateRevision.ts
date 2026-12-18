@@ -100,7 +100,7 @@ async function persistRevisionAtomically(
 
 /** Why the deployment's volumes, with those `definition` declares, do not fit a job running it. */
 function revisionVolumeMountsProblem(
-  existing: ReadonlyArray<{ name: string; ops?: Array<{ id: string; target?: string; readonly?: boolean }> }>,
+  existing: ReadonlyArray<{ name: string; ops?: Array<{ id: string; target: string; readonly?: boolean }> }>,
   incomingNames: readonly string[],
   definition: JobDefinition
 ): string | null {

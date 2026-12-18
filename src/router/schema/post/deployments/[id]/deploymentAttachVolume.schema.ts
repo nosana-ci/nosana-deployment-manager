@@ -7,7 +7,7 @@ import {
 
 export const DeploymentAttachVolumeSchema: FastifySchema = {
   description:
-    "Attach a persistent S3 volume to a confidential deployment and mount it into every currently running job, at each op's target (by default `/mnt/nosana/volumes/<name>`), over whatever is there. Does not create a revision or redeploy; jobs that start later have the volume in their job definition.",
+    "Attach a persistent S3 volume to a confidential deployment and mount it into every currently running job, at the path each of its `ops` gives, over whatever is there. Does not create a revision or redeploy; jobs that start later have the volume in their job definition.",
   tags: ["Deployments", "mcp"],
   headers: { $ref: "Headers" },
   params: {

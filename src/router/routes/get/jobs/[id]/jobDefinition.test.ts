@@ -126,7 +126,7 @@ describe("jobDefinitionHandler", () => {
 
   it("serves the deployment's volumes declared and mounted in the job definition", async () => {
     db = dbWith(2, 2, {
-      bindings: [{ deployment: DEPLOYMENT, name: "datasets", volume_id: "vol-1" }],
+      bindings: [{ deployment: DEPLOYMENT, name: "datasets", volume_id: "vol-1", ops: [{ id: "app", target: "/mnt/nosana/volumes/datasets" }] }],
       volumes: [
         {
           id: "vol-1",
@@ -163,7 +163,7 @@ describe("jobDefinitionHandler", () => {
     async (state) => {
       db = dbWith(2, 2, {
         state,
-        bindings: [{ deployment: DEPLOYMENT, name: "datasets", volume_id: "vol-1" }],
+        bindings: [{ deployment: DEPLOYMENT, name: "datasets", volume_id: "vol-1", ops: [{ id: "app", target: "/mnt/nosana/volumes/datasets" }] }],
       });
 
       const response = await serve(db);
@@ -191,7 +191,7 @@ describe("jobDefinitionHandler", () => {
   it("still serves the definition and volumes when on-chain is RUNNING while DB has not synced from QUEUED yet", async () => {
     db = dbWith(2, 2, {
       state: JobState.QUEUED,
-      bindings: [{ deployment: DEPLOYMENT, name: "datasets", volume_id: "vol-1" }],
+      bindings: [{ deployment: DEPLOYMENT, name: "datasets", volume_id: "vol-1", ops: [{ id: "app", target: "/mnt/nosana/volumes/datasets" }] }],
       volumes: [
         {
           id: "vol-1",

@@ -49,7 +49,7 @@ async function exceedsHotVolumeLimit(
 
 /**
  * Attach a persistent S3 volume to a confidential deployment and hot-mount it
- * on every currently running job under `/mnt/nosana/volumes`. Stored in its own
+ * on every currently running job, at each op's target. Stored in its own
  * collections (never on a revision), and automatically synced onto future jobs.
  */
 export const deploymentAttachVolumeHandler: RouteHandler<{

@@ -4,7 +4,6 @@ import type { JobDefinition } from "@nosana/kit";
 import {
   isStagingPathConflict,
   isValidVolumeName,
-  isValidVolumeTarget,
   validateJobDefinitionVolumes,
   validateS3Volume,
   validateVolumeOpTargets,
@@ -27,13 +26,27 @@ describe("volume validation", () => {
     expect(isValidVolumeName("")).toBe(false);
   });
 
-  it("validates relative staging targets and detects /mnt/nosana/volumes conflicts", () => {
-    expect(isValidVolumeTarget("datasets")).toBe(true);
-    expect(isValidVolumeTarget("team/datasets")).toBe(true);
-    expect(isValidVolumeTarget("/datasets")).toBe(false);
-    expect(isValidVolumeTarget("datasets/")).toBe(false);
-    expect(isValidVolumeTarget("../escape")).toBe(false);
+  it("accepts relative and absolute op targets the node accepts", () => {
+    for (const target of ["datasets", "team/datasets", "/home/data", "/opt/models/v2"]) {
+      expect(validateVolumeOpTargets([{ id: "trainer", target }], "datasets")).toBeNull();
+    }
+  });
 
+  it("refuses op targets the node refuses, saying why", () => {
+    const refusal = (target: string) => validateVolumeOpTargets([{ id: "trainer", target }], "datasets");
+    expect(refusal("/proc/sys")).toBe(
+      'Invalid target "/proc/sys" for operation "trainer": A volume cannot be mounted on, over or under /proc.'
+    );
+    expect(refusal("/mnt")).toContain("/mnt/nosana/volumes");
+    expect(refusal("/dev/shm")).toContain("/dev");
+    expect(refusal("/sys")).toContain("/sys");
+    expect(refusal("/")).toContain("container's root");
+    expect(refusal("/home/../etc")).toContain("plain path");
+    expect(refusal("datasets/")).toContain("relative target");
+    expect(refusal("../escape")).toContain("relative target");
+  });
+
+  it("detects /mnt/nosana/volumes conflicts in op volume destinations", () => {
     expect(isStagingPathConflict("/mnt/nosana/volumes")).toBe(true);
     expect(isStagingPathConflict("/mnt/nosana/volumes/custom")).toBe(true);
     expect(isStagingPathConflict("/mnt/nosana/volumes-other")).toBe(false);

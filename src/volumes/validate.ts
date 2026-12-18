@@ -1,12 +1,11 @@
 import net from "node:net";
 
-import type { JobDefinition, S3VolumeAuth } from "@nosana/kit";
+import { hotVolumeTargetProblem, type JobDefinition, type S3VolumeAuth } from "@nosana/kit";
 
 import type { VolumeOpTarget } from "../types/index.js";
 
 /** Matches the node's `MAX_VOLUME_NAME_LENGTH` and `VOLUME_NAME_PATTERN`. */
 export const MAX_VOLUME_NAME_LENGTH = 63;
-export const MAX_VOLUME_TARGET_LENGTH = 128;
 export const VOLUME_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
 export const CONTAINER_VOLUMES_ROOT = "/mnt/nosana/volumes";
 
@@ -41,20 +40,6 @@ export function isValidVolumeName(value: unknown): value is string {
     value.length <= MAX_VOLUME_NAME_LENGTH &&
     VOLUME_NAME_PATTERN.test(value)
   );
-}
-
-/** Validates a relative target subpath under `/mnt/nosana/volumes`. */
-export function isValidVolumeTarget(value: unknown): value is string {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.length > MAX_VOLUME_TARGET_LENGTH ||
-    value.startsWith("/") ||
-    value.endsWith("/")
-  ) {
-    return false;
-  }
-  return value.split("/").every((segment) => isValidVolumeName(segment));
 }
 
 /** Returns true when an op's explicit volume `dest` occupies or nests under `/mnt/nosana/volumes`. */
@@ -145,10 +130,8 @@ function validateSingleOpTarget(
   }
 
   const target = entry.target ?? defaultTarget;
-  if (!isValidVolumeTarget(target)) {
-    return `Invalid target "${String(target)}" for operation "${entry.id}": must be a relative path under ${CONTAINER_VOLUMES_ROOT}.`;
-  }
-  return null;
+  const problem = hotVolumeTargetProblem(target);
+  return problem ? `Invalid target "${String(target)}" for operation "${entry.id}": ${problem}` : null;
 }
 
 function validateS3Auth(name: string, raw: unknown): string | null {

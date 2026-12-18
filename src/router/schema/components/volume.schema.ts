@@ -1,7 +1,8 @@
+import { HOT_VOLUME_ABSOLUTE_TARGET_MAX_LENGTH } from "@nosana/kit";
 import { Static, Type } from "@sinclair/typebox";
 
 import { VolumeProvider, VolumeType } from "../../../types/index.js";
-import { MAX_VOLUME_NAME_LENGTH, MAX_VOLUME_TARGET_LENGTH } from "../../../volumes/validate.js";
+import { MAX_VOLUME_NAME_LENGTH } from "../../../volumes/validate.js";
 
 export const VOLUME_NAME_SCHEMA_PATTERN = "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$";
 
@@ -56,8 +57,9 @@ export const VolumeOpTargetSchema = Type.Object({
   target: Type.Optional(
     Type.String({
       minLength: 1,
-      maxLength: MAX_VOLUME_TARGET_LENGTH,
-      description: "Relative subpath under `/mnt/nosana/volumes` (defaults to the volume name).",
+      maxLength: HOT_VOLUME_ABSOLUTE_TARGET_MAX_LENGTH,
+      description:
+        "Where the operation sees the volume (defaults to the volume name): a relative subpath under `/mnt/nosana/volumes`, or an absolute path elsewhere in the container (not `/`, and not on, over or under `/proc`, `/sys`, `/dev` or `/mnt/nosana/volumes`), mounted over whatever is there. See `hotVolumeTargetProblem` in `@nosana/kit`.",
     })
   ),
   readonly: Type.Optional(Type.Boolean({ description: "Mount read-only when true. Defaults to false." })),
@@ -121,7 +123,7 @@ export const AttachDeploymentVolumeBodySchema = Type.Object({
     Type.Array(VolumeOpTargetSchema, {
       minItems: 1,
       description:
-        "Operations to hot-mount this volume into under `/mnt/nosana/volumes`. Omit to mount into every eligible `container/run` op in the active revision.",
+        "Operations to hot-mount this volume into, and where each sees it. Omit to mount into every eligible `container/run` op in the active revision, under `/mnt/nosana/volumes/<name>`.",
     })
   ),
 });

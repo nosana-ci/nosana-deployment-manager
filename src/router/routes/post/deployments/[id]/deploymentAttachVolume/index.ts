@@ -43,7 +43,9 @@ async function attachVolumeMountsProblem(
 ): Promise<string | null> {
   if (!definition) return null;
   const bindings = await listDeploymentVolumeBindings(db, deploymentId);
-  return deploymentVolumeMountsProblem(definition, [incoming, ...bindings]);
+  // A name already attached is refused as a conflict when stored, not as an overlap with itself.
+  const others = bindings.filter(({ name }) => name !== incoming.name);
+  return deploymentVolumeMountsProblem(definition, [incoming, ...others]);
 }
 
 /**

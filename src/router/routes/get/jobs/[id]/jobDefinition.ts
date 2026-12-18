@@ -37,7 +37,7 @@ export const jobDefinitionHandler: RouteHandler<{
     // IPFS, so it is served the deployment's ACTIVE revision, whichever one it
     // was listed for, with the CURRENT SSH keys: a job that starts after a
     // revision change runs the new definition straight away, and with the
-    // deployment's CURRENT volumes mounted from its first container. Only that one
+    // deployment's CURRENT volumes mounted where their ops say. Only that one
     // revision is fetched: a $lookup of every revision (each carrying a full
     // job_definition) can exceed the 16MB reply cap.
     const deployment = await db.deployments.findOne(

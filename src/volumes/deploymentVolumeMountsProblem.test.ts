@@ -57,4 +57,17 @@ describe("deploymentVolumeMountsProblem", () => {
     );
     expect(deploymentVolumeMountsProblem(DEFINITION, entries.slice(1))).toBeNull();
   });
+
+  it("refuses a deployment volume named like a volume of another type the definition declares", () => {
+    const withLocal = { ...DEFINITION, volumes: { cache: { type: "local" } } } as unknown as JobDefinition;
+    expect(
+      deploymentVolumeMountsProblem(withLocal, [{ name: "cache", ops: [{ id: "evaluator", target: "/srv/cache" }] }])
+    ).toBe('Volume "cache" is already declared in the job definition as a volume of another type.');
+  });
+
+  it("refuses mounting a volume into an operation whose definition already mounts it", () => {
+    expect(
+      deploymentVolumeMountsProblem(DEFINITION, [{ name: "cache", ops: [{ id: "trainer", target: "/srv/cache" }] }])
+    ).toBe('Operation "trainer" already mounts volume "cache" in its job definition.');
+  });
 });

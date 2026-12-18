@@ -25,7 +25,7 @@ describe("volume validation", () => {
   });
 
   it("accepts absolute op targets the node accepts", () => {
-    for (const target of ["/mnt/nosana/volumes/datasets", "/home/data", "/opt/models/v2", "/mnt"]) {
+    for (const target of ["/home/datasets", "/home/data", "/opt/models/v2", "/mnt"]) {
       expect(validateVolumeOpTargets([{ id: "trainer", target }])).toBeNull();
     }
   });

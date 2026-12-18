@@ -12,6 +12,7 @@ import {
   type VolumeOpTarget,
 } from "../types/index.js";
 import { decryptS3VolumeConfig, encryptS3VolumeConfig } from "./crypto.js";
+import type { DeploymentVolumeEntry } from "./jobDefinition.js";
 
 export type VolumeCollections = Pick<Collections, "volumes" | "deployment_volumes">;
 
@@ -20,11 +21,6 @@ export type HydratedDeploymentVolume = {
   volume: VolumeDocument;
 };
 
-export type DecryptedDeploymentVolume = {
-  name: string;
-  volume: S3VolumeDefinition;
-  ops?: VolumeOpTarget[];
-};
 
 export class VolumeAlreadyExistsError extends Error {
   constructor(name: string) {
@@ -70,7 +66,7 @@ export async function listDeploymentVolumes(
 export async function loadDeploymentVolumeEntries(
   db: VolumeCollections,
   deploymentId: string
-): Promise<DecryptedDeploymentVolume[]> {
+): Promise<DeploymentVolumeEntry[]> {
   const hydrated = await listDeploymentVolumes(db, deploymentId);
   return hydrated.map(({ binding, volume }) => ({
     name: binding.name,

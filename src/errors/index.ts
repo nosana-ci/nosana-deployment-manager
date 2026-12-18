@@ -1,3 +1,5 @@
+import { MAX_VOLUMES_PER_JOB } from "@nosana/kit";
+
 export function errorFormatter(
   customMessage: string,
   errorObject: { error: string } | undefined
@@ -47,7 +49,7 @@ export const ErrorMessages = {
     VOLUME_ALREADY_EXISTS: "A volume with this name is already attached to the deployment.",
     VOLUME_IN_USE_BY_REVISION:
       "Cannot detach volume while the active revision's operations still mount it; create a revision without that mount first.",
-    VOLUME_LIMIT_REACHED: "Maximum of 10 volumes mounted per job reached.",
+    VOLUME_LIMIT_REACHED: `Maximum of ${MAX_VOLUMES_PER_JOB} volumes mounted per job reached.`,
     FAILED_TO_UPDATE_VOLUMES: "Failed to update deployment volumes.",
   },
   job: {

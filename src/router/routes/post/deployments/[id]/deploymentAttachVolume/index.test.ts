@@ -38,7 +38,7 @@ vi.mock("../../../../../../worker/Worker.js", async () => {
             mounted: {
               name: "datasets",
               type: "s3",
-              ops: [{ id: "trainer", target: "/mnt/nosana/volumes/datasets", readonly: false }],
+              ops: [{ id: "trainer", target: "/home/datasets", readonly: false }],
             },
           })),
         });
@@ -67,7 +67,7 @@ const DEFINITION = {
 };
 
 const VALID_BODY = {
-  ops: [{ id: "trainer", target: "/mnt/nosana/volumes/datasets" }, { id: "evaluator", target: "/mnt/nosana/volumes/datasets" }],
+  ops: [{ id: "trainer", target: "/home/datasets" }, { id: "evaluator", target: "/home/datasets" }],
   name: "datasets",
   volume: {
     type: "s3",
@@ -198,8 +198,8 @@ describe("POST /deployments/:deployment/volumes", () => {
               name: "datasets",
               volume: VALID_BODY.volume,
               ops: [
-                { id: "trainer", target: "/mnt/nosana/volumes/datasets", readonly: false },
-                { id: "evaluator", target: "/mnt/nosana/volumes/datasets", readonly: false },
+                { id: "trainer", target: "/home/datasets", readonly: false },
+                { id: "evaluator", target: "/home/datasets", readonly: false },
               ],
             },
           },
@@ -209,7 +209,7 @@ describe("POST /deployments/:deployment/volumes", () => {
             payload: {
               name: "datasets",
               volume: VALID_BODY.volume,
-              ops: [{ id: "trainer", target: "/mnt/nosana/volumes/datasets", readonly: false }],
+              ops: [{ id: "trainer", target: "/home/datasets", readonly: false }],
             },
           },
         ],
@@ -294,7 +294,9 @@ describe("POST /deployments/:deployment/volumes", () => {
   });
 
   it("returns 409 when a volume with the same name is already attached", async () => {
-    db.deployment_volumes.findOne.mockResolvedValue({ deployment: DEPLOYMENT, name: "datasets", volume_id: "v1" });
+    const existing = { deployment: DEPLOYMENT, name: "datasets", volume_id: "v1", ops: VALID_BODY.ops };
+    db.deployment_volumes.find.mockReturnValue({ sort: () => ({ toArray: async () => [existing] }) });
+    db.deployment_volumes.findOne.mockResolvedValue(existing);
 
     const res = await attach(VALID_BODY);
 

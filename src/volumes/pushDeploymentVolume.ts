@@ -4,7 +4,7 @@ import { JobState, type Collections, type VolumeOpTarget } from "../types/index.
 import type { JobVolumeResultReply } from "../router/schema/components/volume.schema.js";
 import { workerErrorFormatter } from "../worker/Worker.js";
 import { pushVolumesToJobs } from "./pushToJobs.js";
-import { collectContainerOpIds, resolveVolumeOps } from "./resolveOps.js";
+import { collectContainerOpIds, resolveRunningJobVolumeOps } from "./resolveOps.js";
 import { validateVolumeOpTargets } from "./validate.js";
 import type { JobTargetWithPayload, JobVolumeResult, VolumesWorkerData } from "./worker.js";
 
@@ -87,7 +87,7 @@ export async function pushMountOrSwapToRunningJobs(params: {
   const targets: JobTargetWithPayload[] = [];
   for (const { job, node, revision } of running) {
     const def = (revision !== undefined ? definitionsByRevision.get(revision) : undefined) ?? params.activeDefinition;
-    const resolvedOps = resolveVolumeOps(params.ops, def);
+    const resolvedOps = resolveRunningJobVolumeOps(params.name, params.ops, def);
     if (resolvedOps.length === 0) continue;
     targets.push({ job, node, payload: { name: params.name, volume: params.volume, ops: resolvedOps } });
   }

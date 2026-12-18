@@ -102,7 +102,7 @@ describe("PATCH /deployments/:deployment/volumes/:name", () => {
       owner: OWNER,
       name: "datasets",
       volume_id: "vol-1",
-      ops: [{ id: "trainer", target: "/mnt/nosana/volumes/datasets" }],
+      ops: [{ id: "trainer", target: "/home/datasets" }],
       created_at: NOW,
       updated_at: NOW,
     });
@@ -158,13 +158,50 @@ describe("PATCH /deployments/:deployment/volumes/:name", () => {
             payload: {
               name: "datasets",
               volume: newVolume,
-              ops: [{ id: "trainer", target: "/mnt/nosana/volumes/datasets", readonly: false }],
+              ops: [{ id: "trainer", target: "/home/datasets", readonly: false }],
             },
           },
         ],
       },
     ]);
     expect(db.events.insertOne).toHaveBeenCalledWith(expect.objectContaining({ type: "VOLUME_UPDATED" }));
+  });
+
+  it("remounts a volume without ops where the running job's definition mounts it", async () => {
+    const jobA = "A".repeat(44);
+    db.jobs.find.mockReturnValue({ toArray: async () => [{ job: jobA, node: NODE, revision: 1 }] });
+    db.revisions.findOne.mockResolvedValue({
+      job_definition: {
+        version: "0.1",
+        ops: [
+          {
+            type: "container/run",
+            id: "trainer",
+            args: { image: "img", volumes: [{ name: "datasets", dest: "/data", readonly: true }] },
+          },
+        ],
+      },
+    });
+    db.deployment_volumes.findOne.mockResolvedValue({
+      deployment: DEPLOYMENT,
+      owner: OWNER,
+      name: "datasets",
+      volume_id: "vol-1",
+      created_at: NOW,
+      updated_at: NOW,
+    });
+
+    const res = await patch({
+      volume: { type: "s3", bucket: "new-bucket", IAM: { REGION: "eu-west-1", ACCESS_KEY_ID: "ak", SECRET_ACCESS_KEY: "sk" } },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(spawned[0]?.jobs).toEqual([
+      expect.objectContaining({
+        job: jobA,
+        payload: expect.objectContaining({ ops: [{ id: "trainer", target: "/data", readonly: true }] }),
+      }),
+    ]);
   });
 
   it("rejects an empty update body with 400", async () => {

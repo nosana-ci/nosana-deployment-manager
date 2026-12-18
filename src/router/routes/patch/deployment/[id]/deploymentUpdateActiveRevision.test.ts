@@ -39,6 +39,11 @@ const db = {
   deployment_volumes: { find: vi.fn() },
 };
 
+/** The deployment's volume bindings, as the `deployment_volumes` cursor returns them. */
+function bindings(list: Array<{ name: string; ops?: Array<{ id: string; target: string }> }>) {
+  return { sort: () => ({ toArray: async () => list }) };
+}
+
 async function buildServer(): Promise<FastifyInstance> {
   const server = fastify({ logger: false, ajv: { customOptions: { coerceTypes: false } } });
   addSchemas(server);
@@ -64,7 +69,7 @@ describe("PATCH /deployments/:deployment/update-active-revision", () => {
     db.revisions.findOne.mockReset().mockResolvedValue({ revision: 1, job_definition: DEFINITION });
     db.revisions.updateOne.mockReset().mockResolvedValue({ acknowledged: true });
     db.deployments.updateOne.mockReset().mockResolvedValue({ acknowledged: true, matchedCount: 1 });
-    db.deployment_volumes.find.mockReset().mockReturnValue({ toArray: async () => [] });
+    db.deployment_volumes.find.mockReset().mockReturnValue(bindings([]));
     server = await buildServer();
   });
 
@@ -165,9 +170,7 @@ describe("PATCH /deployments/:deployment/update-active-revision", () => {
       job_definition: DEFINITION,
       s3_volume_names: ["datasets", "models"],
     });
-    db.deployment_volumes.find.mockReturnValue({
-      toArray: async () => [{ name: "datasets" }],
-    });
+    db.deployment_volumes.find.mockReturnValue(bindings([{ name: "datasets" }]));
 
     const res = await activate(1);
 
@@ -183,13 +186,57 @@ describe("PATCH /deployments/:deployment/update-active-revision", () => {
       job_definition: DEFINITION,
       s3_volume_names: ["datasets"],
     });
-    db.deployment_volumes.find.mockReturnValue({
-      toArray: async () => [{ name: "datasets" }],
-    });
+    db.deployment_volumes.find.mockReturnValue(bindings([{ name: "datasets" }]));
 
     const res = await activate(1);
 
     expect(res.statusCode).toBe(200);
     expect(db.deployments.updateOne).toHaveBeenCalledOnce();
+  });
+
+  describe("checks the deployment's volumes against the revision it activates", () => {
+    const LOCAL_CACHE_DEFINITION = {
+      version: "0.1",
+      type: "container",
+      volumes: { cache: { type: "local" } },
+      ops: [
+        {
+          type: "container/run",
+          id: "app",
+          args: { image: "img", volumes: [{ name: "cache", dest: "/data" }] },
+        },
+      ],
+    };
+
+    beforeEach(() => {
+      deploymentDoc.confidential = true;
+      db.revisions.findOne.mockResolvedValue({ revision: 1, job_definition: LOCAL_CACHE_DEFINITION });
+    });
+
+    it.each([
+      ["overlaps a volume the revision mounts itself", [{ name: "logs", ops: [{ id: "app", target: "/data/logs" }] }], /overlaps/],
+      ["shares its name with a local volume of the revision", [{ name: "cache", ops: [{ id: "app", target: "/srv" }] }], /another type/],
+      [
+        "would take the job over the per-job cap",
+        Array.from({ length: 11 }, (_, index) => ({ name: `s3-${index}`, ops: [{ id: "app", target: `/s3-${index}` }] })),
+        /Maximum of 10/,
+      ],
+    ])("refuses with 400 when an attached volume %s", async (_case, attached, message) => {
+      db.deployment_volumes.find.mockReturnValue(bindings(attached));
+
+      const res = await activate(1);
+
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toMatch(message);
+      expect(db.deployments.updateOne).not.toHaveBeenCalled();
+    });
+
+    it("activates it when the attached volumes fit beside the revision's own", async () => {
+      db.deployment_volumes.find.mockReturnValue(bindings([{ name: "logs", ops: [{ id: "app", target: "/logs" }] }]));
+
+      const res = await activate(1);
+
+      expect(res.statusCode).toBe(200);
+    });
   });
 });

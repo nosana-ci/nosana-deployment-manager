@@ -103,7 +103,7 @@ describe("volumes jobDefinition helpers", () => {
     const served = injectDeploymentVolumes(stored, [
       { name: "datasets", volume: S3_DATASETS },
       { name: "models", volume: S3_MODELS, ops: [{ id: "evaluator", target: "/home/models", readonly: true }] },
-      { name: "logs", volume: S3_DATASETS, ops: [{ id: "trainer", target: "/mnt/nosana/volumes/logs" }, { id: "evaluator", target: "/mnt/nosana/volumes/logs" }] },
+      { name: "logs", volume: S3_DATASETS, ops: [{ id: "trainer", target: "/home/logs" }, { id: "evaluator", target: "/home/logs" }] },
     ]);
 
     expect(served.volumes).toEqual({
@@ -118,14 +118,14 @@ describe("volumes jobDefinition helpers", () => {
         [
           { name: "datasets", dest: "/data", readonly: true },
           { name: "scratch", dest: "/tmp/scratch" },
-          { name: "logs", dest: "/mnt/nosana/volumes/logs", readonly: false },
+          { name: "logs", dest: "/home/logs", readonly: false },
         ],
       ],
       [
         "evaluator",
         [
           { name: "models", dest: "/home/models", readonly: true },
-          { name: "logs", dest: "/mnt/nosana/volumes/logs", readonly: false },
+          { name: "logs", dest: "/home/logs", readonly: false },
         ],
       ],
     ]);

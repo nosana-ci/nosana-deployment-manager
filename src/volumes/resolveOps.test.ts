@@ -1,7 +1,12 @@
 import { describe, it, expect } from "vitest";
 import type { JobDefinition } from "@nosana/kit";
 
-import { collectContainerOpIds, countMountedVolumes, resolveVolumeOps } from "./resolveOps.js";
+import {
+  collectContainerOpIds,
+  countMountedVolumes,
+  resolveRunningJobVolumeOps,
+  resolveVolumeOps,
+} from "./resolveOps.js";
 
 const DEFINITION = {
   version: "0.1",
@@ -44,5 +49,14 @@ describe("resolveVolumeOps", () => {
   it("counts the volumes a job mounts, its definition's own included", () => {
     const entries = [{ name: "shared-s3" }, { name: "other-s3" }, { name: "unplaced", ops: [{ id: "gone", target: "/data" }] }];
     expect(countMountedVolumes(entries, DEFINITION)).toBe(1);
+  });
+
+  it("remounts a running job's volume where its definition mounts it and where its ops say", () => {
+    expect(
+      resolveRunningJobVolumeOps("shared-s3", [{ id: "op-b", target: "/srv/shared" }], DEFINITION)
+    ).toEqual([
+      { id: "op-a", target: "/data", readonly: false },
+      { id: "op-b", target: "/srv/shared", readonly: false },
+    ]);
   });
 });

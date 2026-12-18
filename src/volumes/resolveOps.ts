@@ -1,9 +1,6 @@
-import type { JobDefinition } from "@nosana/kit";
+import type { ContainerRun, JobDefinition } from "@nosana/kit";
 
 import type { VolumeOpTarget } from "../types/index.js";
-
-/** Matches the node's cap on cloud volumes per job. */
-export const MAX_VOLUMES_PER_JOB = 10;
 
 /** Where one operation sees a deployment volume. */
 export type ResolvedOpMountTarget = {
@@ -52,6 +49,27 @@ export function resolveVolumeOps(
   return (ops ?? [])
     .filter((entry) => !definition || containerOpIds.has(entry.id))
     .map((entry) => ({ id: entry.id, target: entry.target, readonly: entry.readonly === true }));
+}
+
+/**
+ * Where a running job's operations see the deployment volume `name`: where
+ * the job definition's own `op.args.volumes` mount it, then its `ops`. A
+ * remount after the volume changes has to reach both.
+ */
+export function resolveRunningJobVolumeOps(
+  name: string,
+  ops: readonly VolumeOpTarget[] | undefined,
+  definition?: JobDefinition
+): ResolvedOpMountTarget[] {
+  return [...resolveDefinitionMounts(name, definition), ...resolveVolumeOps(ops, definition)];
+}
+
+function resolveDefinitionMounts(name: string, definition?: JobDefinition): ResolvedOpMountTarget[] {
+  return (definition?.ops ?? []).flatMap((op) => {
+    if (op.type !== "container/run") return [];
+    const mount = (op.args as ContainerRun).volumes?.find((volume) => volume.name === name);
+    return mount ? [{ id: op.id, target: mount.dest, readonly: mount.readonly === true }] : [];
+  });
 }
 
 /**

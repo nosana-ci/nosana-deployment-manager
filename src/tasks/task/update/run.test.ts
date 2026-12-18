@@ -157,7 +157,7 @@ describe("runUpdateTask", () => {
     };
     revisionsFindOne.mockResolvedValue({ job_definition: defWithOp });
     deploymentVolumesFind.mockReturnValue({
-      sort: () => ({ toArray: async () => [{ deployment: "dep-1", name: "models", volume_id: "v1", ops: [{ id: "trainer", target: "/mnt/nosana/volumes/models" }] }] }),
+      sort: () => ({ toArray: async () => [{ deployment: "dep-1", name: "models", volume_id: "v1", ops: [{ id: "trainer", target: "/home/models" }] }] }),
     });
     volumesFind.mockReturnValue({
       toArray: async () => [
@@ -179,7 +179,7 @@ describe("runUpdateTask", () => {
           {
             type: "container/run",
             id: "trainer",
-            args: { image: "img", volumes: [{ name: "models", dest: "/mnt/nosana/volumes/models", readonly: false }] },
+            args: { image: "img", volumes: [{ name: "models", dest: "/home/models", readonly: false }] },
           },
         ],
         volumes: {

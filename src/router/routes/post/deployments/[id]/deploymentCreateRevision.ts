@@ -17,7 +17,7 @@ import type {
   DeploymentCreateRevisionError,
   DeploymentCreateRevisionSuccess,
 } from "../../../../schema/post/index.schema.js";
-import type { DeploymentDocument, Endpoint, RevisionDocument } from "../../../../../types/index.js";
+import type { DeploymentDocument, Endpoint, RevisionDocument, VolumeOpTarget } from "../../../../../types/index.js";
 import type { VolumeCollections } from "../../../../../volumes/index.js";
 
 import { createNewDeploymentRevision } from "../create/deploymentCreate.factory.js";
@@ -100,7 +100,7 @@ async function persistRevisionAtomically(
 
 /** Why the deployment's volumes, with those `definition` declares, do not fit a job running it. */
 function revisionVolumeMountsProblem(
-  existing: ReadonlyArray<{ name: string; ops?: Array<{ id: string; target: string; readonly?: boolean }> }>,
+  existing: ReadonlyArray<{ name: string; ops?: readonly VolumeOpTarget[] }>,
   incomingNames: readonly string[],
   definition: JobDefinition
 ): string | null {

@@ -36,8 +36,7 @@ function volumeCreateError(body: DeploymentCreateBody): string | null {
  * Why a create body that passed the schema would still be rejected, or null:
  * the timeout rules it shares with timeout updates, a rotation time too short
  * to rotate in, a startup timeout that no exposed port could ever satisfy,
- * and the persistent S3 volume rules: confidentiality, the per-job cap and
- * targets that overlap.
+ * and the persistent S3 volume rules: confidentiality and the per-job cap.
  */
 export function deploymentCreateBodyError(body: DeploymentCreateBody): string | null {
   const rotationError =

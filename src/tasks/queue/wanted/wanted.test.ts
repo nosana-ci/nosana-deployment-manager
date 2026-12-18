@@ -76,11 +76,6 @@ describe("isTaskWanted", () => {
     });
   });
 
-  it("drops a task of a type this version no longer runs", () => {
-    const retired = { task: "SYNC_VOLUMES" } as unknown as Parameters<typeof isTaskWanted>[0];
-    expect(isTaskWanted(retired, deployment(DeploymentStatus.RUNNING), true)).toBe(false);
-  });
-
   describe("STOP", () => {
     it.each(ALL_STATUSES)("a stop without a revision (full, targeted, trimming) is always wanted: %s", (status) => {
       expect(isTaskWanted({ task: TaskType.STOP }, deployment(status), false)).toBe(true);

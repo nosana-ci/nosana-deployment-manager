@@ -11,7 +11,7 @@ const PAYLOAD = {
     url: "https://r2.example.com",
     IAM: { REGION: "auto", ACCESS_KEY_ID: "ak", SECRET_ACCESS_KEY: "sk" },
   },
-  ops: [{ id: "trainer", target: "/mnt/nosana/volumes/datasets", readonly: false }],
+  ops: [{ id: "trainer", target: "/home/datasets", readonly: false }],
 };
 
 function apiError(statusCode: number, message: string, code?: string): NosanaApiError {
@@ -35,7 +35,7 @@ describe("jobApiClient", () => {
     const view = {
       name: "datasets",
       type: "s3" as const,
-      ops: [{ id: "trainer", target: "/mnt/nosana/volumes/datasets", readonly: false }],
+      ops: [{ id: "trainer", target: "/home/datasets", readonly: false }],
     };
     const mount = vi
       .fn()

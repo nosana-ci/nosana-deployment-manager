@@ -70,9 +70,6 @@ export function isTaskWanted(
       return running;
     case TaskType.STOP:
       return isStopWanted(task, deployment);
-    default:
-      // A task stored by an earlier version, of a type this one no longer runs, is dropped.
-      return false;
   }
 }
 

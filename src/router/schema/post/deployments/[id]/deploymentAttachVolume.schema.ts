@@ -7,7 +7,7 @@ import {
 
 export const DeploymentAttachVolumeSchema: FastifySchema = {
   description:
-    "Attach a persistent S3 volume to a confidential deployment and hot-mount it on every currently running job under `/mnt/nosana/volumes`. Does not create a revision or redeploy; newly started jobs also receive the volume automatically.",
+    "Attach a persistent S3 volume to a confidential deployment and mount it into every currently running job, at the path each of its `ops` gives, over whatever is there. Does not create a revision or redeploy; jobs that start later have the volume in their job definition.",
   tags: ["Deployments", "mcp"],
   headers: { $ref: "Headers" },
   params: {
@@ -19,11 +19,11 @@ export const DeploymentAttachVolumeSchema: FastifySchema = {
   response: {
     200: {
       description:
-        "The attached volume (credentials redacted) and per-job hot-mount outcomes. Check `jobs` for nodes that rejected or did not apply the mount.",
+        "The attached volume (credentials redacted) and per-job mount outcomes. Check `jobs` for nodes that rejected or did not apply the mount.",
       content: { "application/json": { schema: DeploymentVolumeMutationResultSchema } },
     },
     400: {
-      description: "Bad Request. Invalid volume config, invalid op targets, or deployment is not confidential.",
+      description: "Bad Request. Invalid volume config, invalid or overlapping op targets, too many volumes per job, or deployment is not confidential.",
       content: { "application/json": { schema: { $ref: "Error" } } },
     },
     401: {

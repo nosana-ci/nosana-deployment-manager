@@ -3,16 +3,11 @@ import type { Db } from "mongodb";
 import { VaultWorker } from "../../../worker/Worker.js";
 import { getRepository } from "../../../repositories/index.js";
 import { injectSsh } from "../../../ssh/index.js";
-import { scheduleTask } from "../../scheduleTask.js";
-import {
-  hasAnyHotVolumes,
-  injectS3Volumes,
-  loadDeploymentVolumeEntries,
-} from "../../../volumes/index.js";
+import { injectDeploymentVolumes, loadDeploymentVolumeEntries } from "../../../volumes/index.js";
 import { applyRetryState, clearRetryState, retryDelayMs } from "../retry/index.js";
 import { selectJobsToUpdate } from "./selectJobsToUpdate.js";
 
-import { TaskType, type OutstandingTasksDocument, type TaskRunResult } from "../../../types/index.js";
+import type { OutstandingTasksDocument, TaskRunResult } from "../../../types/index.js";
 import type { JobDefinitionPush, UpdateWorkerData, UpdateWorkerMessage } from "./worker.js";
 
 /** A node refusing the new definition is retried like any task error, never as a funds shortfall. */
@@ -47,12 +42,10 @@ export async function runUpdateTask(
     },
     deployment.id
   );
-  const volumes = Object.fromEntries(volumeEntries.map((entry) => [entry.name, entry.volume]));
-  const definition = injectS3Volumes(
+  const definition = injectDeploymentVolumes(
     injectSsh(revision.job_definition, deployment.ssh_public_keys),
-    volumes
+    volumeEntries
   );
-  const needsVolumeSync = hasAnyHotVolumes(volumeEntries, revision.job_definition);
 
   const pushes = await pushDefinition(
     {
@@ -64,7 +57,7 @@ export async function runUpdateTask(
   );
   if (!pushes) return { outcome: "ABORTED", successCount: 0 };
 
-  const { updated, failed } = await recordPushes(_db, task, pushes, needsVolumeSync);
+  const { updated, failed } = await recordPushes(task, pushes);
   const deployments = getRepository("deployments").collection;
   if (failed) {
     const delayMs = retryDelayMs(task, {}, UPDATE_RETRY_SIGNAL);
@@ -104,14 +97,12 @@ function pushDefinition(data: UpdateWorkerData, signal: AbortSignal): Promise<Jo
  * @returns how many jobs were updated, and whether any node did not take it.
  */
 async function recordPushes(
-  db: Db,
   task: OutstandingTasksDocument,
-  pushes: JobDefinitionPush[],
-  needsVolumeSync: boolean
+  pushes: JobDefinitionPush[]
 ): Promise<{ updated: number; failed: boolean }> {
   const jobs = getRepository("jobs").collection;
   const events = getRepository("events").collection;
-  const { id, active_revision, status } = task.deployment;
+  const { id, active_revision } = task.deployment;
   const revisionOf = new Map(task.jobs.map(({ job, revision }) => [job, revision]));
   const now = new Date();
   const event = (type: string, message: string) =>
@@ -132,12 +123,6 @@ async function recordPushes(
         { $set: { revision: active_revision, updated_at: now } }
       );
       await event("JOB_DEFINITION_UPDATED", `Job ${push.job} now runs revision ${active_revision}, updated in place.`);
-      if (needsVolumeSync) {
-        await scheduleTask(db, TaskType.SYNC_VOLUMES, id, status, now, {
-          job: push.job,
-          idempotent: true,
-        });
-      }
     })
   );
 

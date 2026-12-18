@@ -5,15 +5,13 @@ import type { NodeJobVolumes, NosanaClient } from "@nosana/kit";
 import { prepareWorker, workerErrorFormatter } from "../worker/Worker.js";
 import {
   mountVolumeOnJob,
-  summarizeSyncedVolumes,
   unmountVolumeOnJob,
   type JobVolumeOperationStatus,
   type JobVolumeResult,
   type NodeMountPayload,
-  type SyncedVolumeOutcome,
 } from "./jobApiClient.js";
 
-export type { JobVolumeOperationStatus, JobVolumeResult, SyncedVolumeOutcome };
+export type { JobVolumeOperationStatus, JobVolumeResult };
 
 export type JobTargetWithPayload = {
   job: string;
@@ -37,19 +35,13 @@ export type VolumesWorkerData =
       vault: string;
       operation: "swap";
       jobs: JobTargetWithPayload[];
-    }
-  | {
-      vault: string;
-      operation: "sync";
-      payloads: NodeMountPayload[];
-      jobs: Array<{ job: string; node: string }>;
     };
 
 export type VolumesWorkerMessage =
   | { event: "PUSHED"; results: JobVolumeResult[] }
   | { event: "ERROR"; error: string };
 
-/** Per-request budget; kept bounded so worst-case sync + conflict reconcile fits within the 120s task lease. */
+/** Per-request budget, so a node that does not answer cannot hold the API request open. */
 const NODE_VOLUME_REQUEST_TIMEOUT_MS = 20_000;
 
 async function applyMount(
@@ -64,7 +56,7 @@ async function applyMount(
     AbortSignal.timeout(NODE_VOLUME_REQUEST_TIMEOUT_MS)
   );
   if (!outcome.ok) {
-    return { job, node, status: "failed", retryable: outcome.retryable, error: outcome.error };
+    return { job, node, status: "failed", error: outcome.error };
   }
   return {
     job,
@@ -86,7 +78,7 @@ async function applyUnmount(
     AbortSignal.timeout(NODE_VOLUME_REQUEST_TIMEOUT_MS)
   );
   if (!outcome.ok) {
-    return { job, node, status: "failed", retryable: outcome.retryable, error: outcome.error };
+    return { job, node, status: "failed", error: outcome.error };
   }
   if (outcome.notMounted) {
     return { job, node, status: "not_mounted" };
@@ -112,7 +104,7 @@ async function applySwap(
     AbortSignal.timeout(NODE_VOLUME_REQUEST_TIMEOUT_MS)
   );
   if (!unmounted.ok) {
-    return { job, node, status: "failed", retryable: unmounted.retryable, error: unmounted.error };
+    return { job, node, status: "failed", error: unmounted.error };
   }
   const mounted = await applyMount(volumes, payload, job, node);
   if (!unmounted.notMounted) {
@@ -123,45 +115,6 @@ async function applySwap(
     };
   }
   return mounted;
-}
-
-async function syncSingleVolume(
-  volumes: NodeJobVolumes,
-  payload: NodeMountPayload
-): Promise<SyncedVolumeOutcome> {
-  const outcome = await mountVolumeOnJob(
-    volumes,
-    payload,
-    AbortSignal.timeout(NODE_VOLUME_REQUEST_TIMEOUT_MS)
-  );
-  if (outcome.ok) {
-    return { name: payload.name, status: outcome.alreadyMounted ? "already_mounted" : "mounted" };
-  }
-  // Surface 409 config conflicts back to the parent task so it reloads fresh
-  // credentials from MongoDB before swapping (avoiding stale-credential rollback).
-  return {
-    name: payload.name,
-    status: "failed",
-    retryable: outcome.retryable || outcome.startupPending === true,
-    ...(outcome.conflict && { conflict: true }),
-    error: outcome.error,
-  };
-}
-
-/**
- * Syncs all target volumes concurrently so one failing volume never blocks
- * others and total latency stays well within the task lease.
- */
-async function applySync(
-  volumes: NodeJobVolumes,
-  payloads: NodeMountPayload[],
-  job: string,
-  node: string
-): Promise<JobVolumeResult> {
-  const results = await Promise.all(
-    payloads.map((payload) => syncSingleVolume(volumes, payload))
-  );
-  return summarizeSyncedVolumes(job, node, results);
 }
 
 async function runPerJob<T extends { job: string; node: string }>(
@@ -179,7 +132,6 @@ async function runPerJob<T extends { job: string; node: string }>(
           job: target.job,
           node: target.node,
           status: "failed",
-          retryable: true,
           error: workerErrorFormatter(error),
         };
       }
@@ -207,10 +159,6 @@ function runOperation(
     case "unmount":
       return runPerJob(kit, prepared.jobs, (volumes, { job, node }) =>
         applyUnmount(volumes, prepared.name, job, node)
-      );
-    case "sync":
-      return runPerJob(kit, prepared.jobs, (volumes, { job, node }) =>
-        applySync(volumes, prepared.payloads, job, node)
       );
   }
 }

@@ -38,7 +38,7 @@ vi.mock("../../../../../../worker/Worker.js", async () => {
             mounted: {
               name: "datasets",
               type: "s3",
-              ops: [{ id: "trainer", target: "datasets", path: "/mnt/nosana/volumes/datasets", readonly: false }],
+              ops: [{ id: "trainer", target: "/home/datasets", readonly: false }],
             },
           })),
         });
@@ -67,6 +67,7 @@ const DEFINITION = {
 };
 
 const VALID_BODY = {
+  ops: [{ id: "trainer", target: "/home/datasets" }, { id: "evaluator", target: "/home/datasets" }],
   name: "datasets",
   volume: {
     type: "s3",
@@ -144,7 +145,17 @@ describe("POST /deployments/:deployment/volumes", () => {
       payload,
     });
 
-  it("persists the encrypted volume and hot-mounts per job using each job's own revision", async () => {
+  it.each([undefined, [], [{ id: "trainer" }], [{ id: "trainer", target: "" }]])(
+    "rejects missing operations or mount paths before persisting: %j",
+    async (ops) => {
+      const res = await attach({ ...VALID_BODY, ops });
+      expect(res.statusCode).toBe(400);
+      expect(db.volumes.insertOne).not.toHaveBeenCalled();
+      expect(spawned).toHaveLength(0);
+    }
+  );
+
+  it("persists the encrypted volume and mounts it per job using each job's own revision", async () => {
     const jobA = "A".repeat(44);
     const jobB = "B".repeat(44);
     runningJobs([
@@ -155,7 +166,7 @@ describe("POST /deployments/:deployment/volumes", () => {
       toArray: async () => [
         {
           revision: 1,
-          job_definition: { version: "0.1", ops: [{ type: "container/run", id: "legacy-op", args: { image: "img" } }] },
+          job_definition: { version: "0.1", ops: [{ type: "container/run", id: "trainer", args: { image: "img" } }] },
         },
       ],
     });
@@ -187,8 +198,8 @@ describe("POST /deployments/:deployment/volumes", () => {
               name: "datasets",
               volume: VALID_BODY.volume,
               ops: [
-                { id: "trainer", target: "datasets", readonly: false },
-                { id: "evaluator", target: "datasets", readonly: false },
+                { id: "trainer", target: "/home/datasets", readonly: false },
+                { id: "evaluator", target: "/home/datasets", readonly: false },
               ],
             },
           },
@@ -198,7 +209,7 @@ describe("POST /deployments/:deployment/volumes", () => {
             payload: {
               name: "datasets",
               volume: VALID_BODY.volume,
-              ops: [{ id: "legacy-op", target: "datasets", readonly: false }],
+              ops: [{ id: "trainer", target: "/home/datasets", readonly: false }],
             },
           },
         ],
@@ -220,11 +231,12 @@ describe("POST /deployments/:deployment/volumes", () => {
     ]);
   });
 
-  it("rejects attaching an 11th hot-mounted volume with 400", async () => {
+  it("rejects attaching an 11th volume with 400", async () => {
     const bindings = Array.from({ length: 10 }, (_, i) => ({
       deployment: DEPLOYMENT,
       name: `vol-${i}`,
       volume_id: `id-${i}`,
+      ops: [{ id: "trainer", target: `/vol-${i}` }],
     }));
     const volumes = bindings.map((b) => ({ id: b.volume_id }));
     db.deployment_volumes.find.mockReturnValue({ sort: () => ({ toArray: async () => bindings }) });
@@ -234,6 +246,22 @@ describe("POST /deployments/:deployment/volumes", () => {
 
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toContain("10");
+    expect(db.volumes.insertOne).not.toHaveBeenCalled();
+  });
+
+  it("rejects a target on, over or under another volume of the operation with 400", async () => {
+    const bindings = [
+      { deployment: DEPLOYMENT, name: "cache", volume_id: "id-cache", ops: [{ id: "trainer", target: "/home/cache" }] },
+    ];
+    db.deployment_volumes.find.mockReturnValue({ sort: () => ({ toArray: async () => bindings }) });
+    db.volumes.find.mockReturnValue({ toArray: async () => [{ id: "id-cache" }] });
+
+    const res = await attach({ ...VALID_BODY, ops: [{ id: "trainer", target: "/home" }] });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe(
+      'Volume "datasets" at "/home" overlaps volume "cache" at "/home/cache" in operation "trainer".'
+    );
     expect(db.volumes.insertOne).not.toHaveBeenCalled();
   });
 
@@ -258,7 +286,7 @@ describe("POST /deployments/:deployment/volumes", () => {
   });
 
   it("rejects unknown ops in explicit ops list with 400", async () => {
-    const res = await attach({ ...VALID_BODY, ops: [{ id: "nonexistent" }] });
+    const res = await attach({ ...VALID_BODY, ops: [{ id: "nonexistent", target: "/data" }] });
 
     expect(res.statusCode).toBe(400);
     expect(res.json().error).toContain("Unknown");
@@ -266,7 +294,9 @@ describe("POST /deployments/:deployment/volumes", () => {
   });
 
   it("returns 409 when a volume with the same name is already attached", async () => {
-    db.deployment_volumes.findOne.mockResolvedValue({ deployment: DEPLOYMENT, name: "datasets", volume_id: "v1" });
+    const existing = { deployment: DEPLOYMENT, name: "datasets", volume_id: "v1", ops: VALID_BODY.ops };
+    db.deployment_volumes.find.mockReturnValue({ sort: () => ({ toArray: async () => [existing] }) });
+    db.deployment_volumes.findOne.mockResolvedValue(existing);
 
     const res = await attach(VALID_BODY);
 

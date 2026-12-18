@@ -75,7 +75,7 @@ describe("deploymentCreateBodyError", () => {
     ).toBeNull();
   });
 
-  it("rejects creating a deployment with more than 10 hot-mounted S3 volumes", () => {
+  it("does not count unmounted S3 declarations against the mounted-volume cap", () => {
     const s3 = {
       type: "s3",
       bucket: "my-bucket",
@@ -87,6 +87,6 @@ describe("deploymentCreateBodyError", () => {
       deploymentCreateBodyError(
         body({ strategy: "SIMPLE", timeout: 60, confidential: true, volumes: elevenVolumes })
       )
-    ).toBe(ErrorMessages.deployments.VOLUME_LIMIT_REACHED);
+    ).toBeNull();
   });
 });

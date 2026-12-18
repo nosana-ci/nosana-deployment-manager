@@ -4,7 +4,7 @@ import type { JobDefinition, S3VolumeDefinition } from "@nosana/kit";
 import {
   extractS3Volumes,
   hasS3Volumes,
-  injectS3Volumes,
+  injectDeploymentVolumes,
   mergeTopLevelVolumes,
   stripS3Volumes,
 } from "./jobDefinition.js";
@@ -90,20 +90,50 @@ describe("volumes jobDefinition helpers", () => {
     expect(jobDefinition).toBe(localOnly);
   });
 
-  it("injects decrypted S3 volumes back alongside existing local volumes", () => {
+  it("declares deployment volumes beside local ones and mounts each where resolveVolumeOps puts it", () => {
     const stored: JobDefinition = {
       ...BASE_DEF,
       volumes: { scratch: { type: "local" } },
+      ops: [
+        ...BASE_DEF.ops,
+        { type: "container/run", id: "evaluator", args: { image: "evaluator" } },
+      ],
     };
 
-    const merged = injectS3Volumes(stored, { datasets: S3_DATASETS, models: S3_MODELS });
+    const served = injectDeploymentVolumes(stored, [
+      { name: "datasets", volume: S3_DATASETS },
+      { name: "models", volume: S3_MODELS, ops: [{ id: "evaluator", target: "/home/models", readonly: true }] },
+      { name: "logs", volume: S3_DATASETS, ops: [{ id: "trainer", target: "/home/logs" }, { id: "evaluator", target: "/home/logs" }] },
+    ]);
 
-    expect(merged.volumes).toEqual({
+    expect(served.volumes).toEqual({
       scratch: { type: "local" },
       datasets: S3_DATASETS,
       models: S3_MODELS,
+      logs: S3_DATASETS,
     });
-    expect(injectS3Volumes(stored, {})).toBe(stored);
+    expect(served.ops.map(({ id, args }) => [id, (args as { volumes?: unknown }).volumes])).toEqual([
+      [
+        "trainer",
+        [
+          { name: "datasets", dest: "/data", readonly: true },
+          { name: "scratch", dest: "/tmp/scratch" },
+          { name: "logs", dest: "/home/logs", readonly: false },
+        ],
+      ],
+      [
+        "evaluator",
+        [
+          { name: "models", dest: "/home/models", readonly: true },
+          { name: "logs", dest: "/home/logs", readonly: false },
+        ],
+      ],
+    ]);
+    expect(stored.ops[1]).toEqual({ type: "container/run", id: "evaluator", args: { image: "evaluator" } });
+  });
+
+  it("returns the definition itself when the deployment has no volumes", () => {
+    expect(injectDeploymentVolumes(BASE_DEF, [])).toBe(BASE_DEF);
   });
 
   it("lets top-level create volumes override inline S3 entries of the same name", () => {

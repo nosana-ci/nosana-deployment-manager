@@ -10,20 +10,34 @@ import type {
   DeploymentUpdateActiveRevisionSuccess,
   DeploymentUpdateActiveRevisionError,
 } from "../../../../schema/patch/index.schema.js";
-import type { Collections, DeploymentDocument } from "../../../../../types/index.js";
+import type { Collections, DeploymentDocument, RevisionDocument } from "../../../../../types/index.js";
 import { createDeploymentRevisionEndpoints } from "../../../post/deployments/create/deploymentCreate.factory.js";
+import { listDeploymentVolumeBindings } from "../../../../../volumes/store.js";
+import { deploymentVolumeMountsProblem } from "../../../../../volumes/deploymentVolumeMountsProblem.js";
 
-async function findMissingRequiredS3Volumes(
-  deploymentVolumes: Pick<Collections["deployment_volumes"], "find"> | undefined,
+type ActivationProblem = { status: 400 | 409; error: string };
+
+/**
+ * Why `revision` cannot become active: an S3 volume it needs is no longer
+ * attached (409), or the deployment's volumes as they are now do not fit its
+ * operations (400), checked as when the revision was created.
+ */
+async function revisionActivationProblem(
+  db: Pick<Collections, "deployment_volumes">,
   deploymentId: string,
-  requiredNames: readonly string[] | undefined
-): Promise<string[]> {
-  if (!requiredNames || requiredNames.length === 0 || !deploymentVolumes) return [];
-  const attached = await deploymentVolumes
-    .find({ deployment: deploymentId, name: { $in: [...requiredNames] } })
-    .toArray();
-  const attachedSet = new Set(attached.map((doc) => doc.name));
-  return requiredNames.filter((name) => !attachedSet.has(name));
+  revision: Pick<RevisionDocument, "revision" | "job_definition" | "s3_volume_names">
+): Promise<ActivationProblem | null> {
+  const bindings = await listDeploymentVolumeBindings(db, deploymentId);
+  const attached = new Set(bindings.map(({ name }) => name));
+  const missing = (revision.s3_volume_names ?? []).filter((name) => !attached.has(name));
+  if (missing.length > 0) {
+    return {
+      status: 409,
+      error: `Cannot activate revision ${revision.revision}: required S3 volume(s) ${missing.join(", ")} are no longer attached to this deployment.`,
+    };
+  }
+  const mountsProblem = deploymentVolumeMountsProblem(revision.job_definition, bindings);
+  return mountsProblem ? { status: 400, error: `Cannot activate revision ${revision.revision}: ${mountsProblem}` } : null;
 }
 
 async function repinPublicRevision(
@@ -64,15 +78,9 @@ export const deploymentUpdateActiveRevisionHandler: RouteHandler<{
   }
 
   try {
-    const missingVolumes = await findMissingRequiredS3Volumes(
-      db.deployment_volumes,
-      deployment.id,
-      revision.s3_volume_names
-    );
-    if (missingVolumes.length > 0) {
-      res.status(409).send({
-        error: `Cannot activate revision ${active_revision}: required S3 volume(s) ${missingVolumes.join(", ")} are no longer attached to this deployment.`,
-      });
+    const activationProblem = await revisionActivationProblem(db, deployment.id, revision);
+    if (activationProblem) {
+      res.status(activationProblem.status).send({ error: activationProblem.error });
       return;
     }
 

@@ -2,14 +2,11 @@ import { describe, it, expect } from "vitest";
 import type { JobDefinition } from "@nosana/kit";
 
 import {
-  isStagingPathConflict,
   isValidVolumeName,
-  isValidVolumeTarget,
   validateJobDefinitionVolumes,
   validateS3Volume,
   validateVolumeOpTargets,
 } from "./validate.js";
-import { collectEligibleOpIds, resolveHotMountOps } from "./resolveOps.js";
 
 const VALID_IAM = {
   REGION: "auto",
@@ -27,17 +24,23 @@ describe("volume validation", () => {
     expect(isValidVolumeName("")).toBe(false);
   });
 
-  it("validates relative staging targets and detects /mnt/nosana/volumes conflicts", () => {
-    expect(isValidVolumeTarget("datasets")).toBe(true);
-    expect(isValidVolumeTarget("team/datasets")).toBe(true);
-    expect(isValidVolumeTarget("/datasets")).toBe(false);
-    expect(isValidVolumeTarget("datasets/")).toBe(false);
-    expect(isValidVolumeTarget("../escape")).toBe(false);
+  it("accepts absolute op targets the node accepts", () => {
+    for (const target of ["/home/datasets", "/home/data", "/opt/models/v2", "/mnt"]) {
+      expect(validateVolumeOpTargets([{ id: "trainer", target }])).toBeNull();
+    }
+  });
 
-    expect(isStagingPathConflict("/mnt/nosana/volumes")).toBe(true);
-    expect(isStagingPathConflict("/mnt/nosana/volumes/custom")).toBe(true);
-    expect(isStagingPathConflict("/mnt/nosana/volumes-other")).toBe(false);
-    expect(isStagingPathConflict("/data")).toBe(false);
+  it("refuses op targets the node refuses, saying why", () => {
+    const refusal = (target: string) =>
+      validateVolumeOpTargets([{ id: "trainer", target }]);
+    expect(refusal("/proc/sys")).toBe(
+      'Invalid target "/proc/sys" for operation "trainer": A volume cannot be mounted on, over or under /proc.'
+    );
+    expect(refusal("/dev/shm")).toContain("/dev");
+    expect(refusal("/sys")).toContain("/sys");
+    expect(refusal("/")).toContain("container's root");
+    expect(refusal("/home/../etc")).toContain("plain path");
+    expect(refusal("datasets")).toContain("absolute path");
   });
 
   it("accepts valid bucket+url, bucket-only, and s3:// URI volumes", () => {
@@ -115,60 +118,14 @@ describe("volume validation", () => {
     expect(validateJobDefinitionVolumes(def)).toContain("1-63");
   });
 
-  it("validates op targets and resolves default eligible container/run ops", () => {
-    const def = {
-      version: "0.1",
-      ops: [
-        { type: "container/run", id: "trainer", args: { image: "img" } },
-        { type: "container/run", id: "evaluator", args: { image: "img" } },
-        {
-          type: "container/run",
-          id: "staging-conflict",
-          args: { image: "img", volumes: [{ name: "x", dest: "/mnt/nosana/volumes/x" }] },
-        },
-        { type: "container/create-volume", id: "legacy", args: { name: "v" } },
-      ],
-    } as unknown as JobDefinition;
+  it("checks op entries against the active revision's container/run operations", () => {
+    const containerOpIds = new Set(["trainer", "evaluator"]);
+    const check = (ops: Parameters<typeof validateVolumeOpTargets>[0]) =>
+      validateVolumeOpTargets(ops, containerOpIds);
 
-    const ctx = collectEligibleOpIds(def);
-    expect([...ctx.validOpIds]).toEqual(["trainer", "evaluator"]);
-    expect([...ctx.stagingSkippedOpIds]).toEqual(["staging-conflict"]);
-
-    expect(validateVolumeOpTargets([{ id: "trainer" }], "datasets", ctx)).toBeNull();
-    expect(validateVolumeOpTargets([{ id: "staging-conflict" }], "datasets", ctx)).toContain(
-      "explicitly mounts"
-    );
-    expect(validateVolumeOpTargets([{ id: "unknown" }], "datasets", ctx)).toContain("Unknown");
-    expect(
-      validateVolumeOpTargets([{ id: "trainer" }, { id: "trainer" }], "datasets", ctx)
-    ).toContain("Duplicate");
-
-    expect(resolveHotMountOps("datasets", undefined, def)).toEqual([
-      { id: "trainer", target: "datasets", readonly: false },
-      { id: "evaluator", target: "datasets", readonly: false },
-    ]);
-    expect(
-      resolveHotMountOps("datasets", [{ id: "trainer", target: "custom/dir", readonly: true }], def)
-    ).toEqual([{ id: "trainer", target: "custom/dir", readonly: true }]);
-  });
-
-  it("skips hot-mounting a volume for the entire job when any op already mounts it via op.args.volumes", () => {
-    const def = {
-      version: "0.1",
-      ops: [
-        {
-          type: "container/run",
-          id: "op-a",
-          args: { image: "img", volumes: [{ name: "shared-s3", dest: "/data" }] },
-        },
-        { type: "container/run", id: "op-b", args: { image: "img" } },
-      ],
-    } as unknown as JobDefinition;
-
-    expect(resolveHotMountOps("shared-s3", undefined, def)).toEqual([]);
-    expect(resolveHotMountOps("other-s3", undefined, def)).toEqual([
-      { id: "op-a", target: "other-s3", readonly: false },
-      { id: "op-b", target: "other-s3", readonly: false },
-    ]);
+    expect(check([{ id: "trainer", target: "/data" }])).toBeNull();
+    expect(check([{ id: "unknown", target: "/data" }])).toContain("Unknown");
+    expect(check([{ id: "trainer", target: "/data" }, { id: "trainer", target: "/data" }])).toContain("Duplicate");
+    expect(check([])).toContain("at least one");
   });
 });

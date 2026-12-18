@@ -3,10 +3,9 @@ import { DeploymentStrategy, type JobDefinition, type S3VolumeDefinition } from 
 import { getConfig } from "../../../../../config/index.js";
 import { ErrorMessages } from "../../../../../errors/index.js";
 import {
+  deploymentVolumeMountsProblem,
   extractS3Volumes,
-  MAX_HOT_VOLUMES_PER_DEPLOYMENT,
   mergeTopLevelVolumes,
-  resolveHotMountOps,
 } from "../../../../../volumes/index.js";
 import { deploymentTimeoutError, rotationTimeError } from "../../../../validators/deploymentTimeoutValidation.js";
 import { hasExposedPorts } from "./deploymentCreate.factory.js";
@@ -27,17 +26,17 @@ function volumeCreateError(body: DeploymentCreateBody): string | null {
   const confidential = body.confidential ?? getConfig().confidential_by_default;
   if (!confidential) return ErrorMessages.deployments.VOLUMES_REQUIRE_CONFIDENTIAL;
 
-  const hotCount = names.filter((name) => resolveHotMountOps(name, undefined, definition).length > 0).length;
-  return hotCount > MAX_HOT_VOLUMES_PER_DEPLOYMENT
-    ? ErrorMessages.deployments.VOLUME_LIMIT_REACHED
-    : null;
+  return deploymentVolumeMountsProblem(
+    definition,
+    names.map((name) => ({ name }))
+  );
 }
 
 /**
  * Why a create body that passed the schema would still be rejected, or null:
  * the timeout rules it shares with timeout updates, a rotation time too short
  * to rotate in, a startup timeout that no exposed port could ever satisfy,
- * and persistent S3 volume confidentiality / hot-volume cap rules.
+ * and the persistent S3 volume rules: confidentiality and the per-job cap.
  */
 export function deploymentCreateBodyError(body: DeploymentCreateBody): string | null {
   const rotationError =

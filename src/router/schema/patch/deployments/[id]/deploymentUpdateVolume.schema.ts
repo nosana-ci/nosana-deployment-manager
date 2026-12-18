@@ -8,7 +8,7 @@ import {
 
 export const DeploymentUpdateVolumeSchema: FastifySchema = {
   description:
-    "Update an attached deployment volume's S3 configuration/credentials and/or hot-mount op targets, hot-swapping it (unmount then mount) on every currently running job.",
+    "Update an attached deployment volume's S3 configuration/credentials and/or op targets, remounting it (unmount then mount) in every currently running job. Jobs that start later have the updated volume in their job definition.",
   tags: ["Deployments", "mcp"],
   headers: { $ref: "Headers" },
   params: {
@@ -23,11 +23,11 @@ export const DeploymentUpdateVolumeSchema: FastifySchema = {
   response: {
     200: {
       description:
-        "The updated volume (credentials redacted) and per-job hot-swap outcomes.",
+        "The updated volume (credentials redacted) and per-job remount outcomes.",
       content: { "application/json": { schema: DeploymentVolumeMutationResultSchema } },
     },
     400: {
-      description: "Bad Request. Invalid volume config, invalid op targets, or empty update body.",
+      description: "Bad Request. Invalid volume config, invalid or overlapping op targets, or empty update body.",
       content: { "application/json": { schema: { $ref: "Error" } } },
     },
     401: {

@@ -48,4 +48,45 @@ describe("deploymentCreateBodyError", () => {
       ErrorMessages.deployments.ROTATION_TIME_TOO_SHORT
     );
   });
+
+  it("rejects persistent S3 volumes on non-confidential deployments and accepts them when confidential", () => {
+    const s3 = {
+      type: "s3",
+      bucket: "my-bucket",
+      IAM: { REGION: "us-east-1", ACCESS_KEY_ID: "ak", SECRET_ACCESS_KEY: "sk" },
+    };
+
+    expect(
+      deploymentCreateBodyError(body({ strategy: "SIMPLE", timeout: 60, confidential: false, volumes: { data: s3 } }))
+    ).toBe(ErrorMessages.deployments.VOLUMES_REQUIRE_CONFIDENTIAL);
+
+    expect(
+      deploymentCreateBodyError(
+        body({
+          strategy: "SIMPLE",
+          timeout: 60,
+          job_definition: { ...JOB_DEFINITION, volumes: { data: s3 } },
+        })
+      )
+    ).toBe(ErrorMessages.deployments.VOLUMES_REQUIRE_CONFIDENTIAL);
+
+    expect(
+      deploymentCreateBodyError(body({ strategy: "SIMPLE", timeout: 60, confidential: true, volumes: { data: s3 } }))
+    ).toBeNull();
+  });
+
+  it("rejects creating a deployment with more than 10 hot-mounted S3 volumes", () => {
+    const s3 = {
+      type: "s3",
+      bucket: "my-bucket",
+      IAM: { REGION: "us-east-1", ACCESS_KEY_ID: "ak", SECRET_ACCESS_KEY: "sk" },
+    };
+    const elevenVolumes = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`vol-${i}`, s3]));
+
+    expect(
+      deploymentCreateBodyError(
+        body({ strategy: "SIMPLE", timeout: 60, confidential: true, volumes: elevenVolumes })
+      )
+    ).toBe(ErrorMessages.deployments.VOLUME_LIMIT_REACHED);
+  });
 });

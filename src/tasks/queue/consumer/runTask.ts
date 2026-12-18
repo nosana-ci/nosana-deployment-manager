@@ -4,6 +4,7 @@ import { runListTask } from "../../task/list/run.js";
 import { runStopTask } from "../../task/stop/run.js";
 import { runExtendTask } from "../../task/extend/run.js";
 import { runUpdateTask } from "../../task/update/run.js";
+import { runSyncVolumesTask } from "../../task/syncVolumes/run.js";
 import { OutstandingTasksDocument, TaskRunResult, TaskType } from "../../../types/index.js";
 
 /**
@@ -25,6 +26,8 @@ export function runTask(
       return runExtendTask(db, task, signal);
     case TaskType.UPDATE:
       return runUpdateTask(db, task, signal);
+    case TaskType.SYNC_VOLUMES:
+      return runSyncVolumesTask(db, task, signal);
     default:
       return Promise.resolve({ outcome: "COMPLETED", successCount: 0 });
   }

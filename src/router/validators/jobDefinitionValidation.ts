@@ -3,6 +3,7 @@ import { FastifySchemaCompiler } from "fastify/types/schema.js";
 import { FastifySchema } from "fastify";
 
 import { validateJobDefinitionSshKeys } from "../../ssh/index.js";
+import { validateJobDefinitionVolumes } from "../../volumes/index.js";
 
 /**
  * Why the Nosana Kit's validator rejects a job definition, one entry per problem, with
@@ -18,6 +19,9 @@ export function jobDefinitionErrors(jobDefinition: unknown, field = "job_definit
 
   const sshError = validateJobDefinitionSshKeys(jobDefinition as JobDefinition);
   if (sshError) return [`${field}.ssh.public_keys: ${sshError}`];
+
+  const volumeError = validateJobDefinitionVolumes(jobDefinition as JobDefinition);
+  if (volumeError) return [`${field}.volumes: ${volumeError}`];
 
   return [];
 }

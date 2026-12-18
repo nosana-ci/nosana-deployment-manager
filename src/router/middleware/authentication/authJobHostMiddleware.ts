@@ -41,6 +41,10 @@ export const authJobHostMiddleware: RouteHandler<{
       res.status(401).send("Unauthorized");
       return;
     }
+
+    if (res.locals) {
+      res.locals.onchainJobState = job.state as JobState;
+    }
   } catch (error) {
     if (error instanceof Error && error.message === "Account does not exist or has no data") {
       res.status(404).send("Job Account not found");

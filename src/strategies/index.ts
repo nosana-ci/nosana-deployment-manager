@@ -10,6 +10,7 @@ import {
   jobExtensionRejectedUpdate,
   jobRunningExtendUpdate,
   jobRunningOutdatedRevisionUpdate,
+  jobRunningVolumesSync,
 } from "./all/index.js";
 import {
   infiniteJobRunningUpdate,
@@ -42,6 +43,7 @@ export const strategyListeners: StrategyListeners = {
     jobEndpointStatusUpdate,
     jobRunningExtendUpdate,
     jobRunningOutdatedRevisionUpdate,
+    jobRunningVolumesSync,
     jobExtensionRejectedUpdate,
     infiniteJobRunningUpdate,
     infiniteJobStateCompletedOrStopUpdate,

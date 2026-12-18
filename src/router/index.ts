@@ -12,6 +12,7 @@ import { nosanaLogo } from "./ui/index.js";
 import { CollectionsNames } from "../definitions/collection.js";
 import {
   setupDeploymentsRoutes,
+  setupDeploymentVolumeRoutes,
   setupJobsRoutes,
   setupStatsRoutes,
   setupVaultRoutes,
@@ -174,6 +175,7 @@ export async function startDeploymentManagerApi(db: Db, mode: AppMode, metricsHa
   server.register(async (scoped) => {
     scoped.addHook("onRequest", createAuthMiddleware(getUserLoginMessage()));
     setupDeploymentsRoutes(scoped);
+    setupDeploymentVolumeRoutes(scoped);
     setupVaultRoutes(scoped);
   });
 

@@ -7,6 +7,7 @@ import { DeploymentStrategy } from "../../../../types/index.js";
 import { DeploymentScheduleSchema } from "../../components/deploymentSchedule.schema.js";
 import { DeploymentTimeoutSchema } from "../../components/deploymentTimeout.schema.js";
 import { SshPublicKeysSchema } from "../../components/ssh.schema.js";
+import { DeploymentVolumesMapSchema, type DeploymentVolumesMap } from "../../components/volume.schema.js";
 import { RequirementsSchema, type DeploymentRequirements } from "../../components/requirements.schema.js";
 
 export const DeploymentCreateBodySchema = Type.Intersect([
@@ -30,6 +31,7 @@ export const DeploymentCreateBodySchema = Type.Intersect([
           "SSH public keys granted access to this deployment's jobs. Takes precedence over an `ssh` block inside job_definition.",
       })
     ),
+    volumes: Type.Optional(DeploymentVolumesMapSchema),
     job_definition: Type.Ref("JobDefinition")
   }),
   // A deployment funds from exactly one vault source: the owner's shared
@@ -84,6 +86,7 @@ export type DeploymentCreateBody = Static<typeof DeploymentCreateBodySchema> & {
   vault?: string; // Only for the existing-vault variant
   new_vault?: boolean; // Only for the new-vault variant
   requirements?: DeploymentRequirements;
+  volumes?: DeploymentVolumesMap;
 };
 
 export type DeploymentCreateSuccess = DeploymentSchema;

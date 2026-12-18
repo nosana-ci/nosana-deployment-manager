@@ -1,4 +1,4 @@
-import { Collections, DeploymentDocument, EventDocument, VaultDocument, JobsDocument, TaskDocument, DeploymentLockDocument, RevisionDocument, JobResultsDocument, FrpsEndpointStatusDocument } from "../types/index.js";
+import { Collections, DeploymentDocument, DeploymentVolumeDocument, EventDocument, VaultDocument, JobsDocument, TaskDocument, DeploymentLockDocument, RevisionDocument, JobResultsDocument, FrpsEndpointStatusDocument, VolumeDocument } from "../types/index.js";
 
 export const NosanaCollections = {
   DEPLOYMENTS: "deployments",
@@ -9,7 +9,9 @@ export const NosanaCollections = {
   TASK_LOCKS: "task_locks",
   REVISIONS: "revisions",
   RESULTS: "results",
-  FRPS_ENDPOINT_STATUS: "frps_endpoint_status"
+  FRPS_ENDPOINT_STATUS: "frps_endpoint_status",
+  VOLUMES: "volumes",
+  DEPLOYMENT_VOLUMES: "deployment_volumes",
 } as const;
 
 export type NosanaCollectionName = keyof typeof NosanaCollections;
@@ -27,4 +29,6 @@ export type CollectionsMap = {
   revisions: RevisionDocument;
   results: JobResultsDocument;
   frps_endpoint_status: FrpsEndpointStatusDocument;
+  volumes: VolumeDocument;
+  deployment_volumes: DeploymentVolumeDocument;
 };

@@ -348,3 +348,52 @@ it.each([undefined, "create-request"])("stores the optional create key %s only o
   else expect(deployment).not.toHaveProperty("idempotency_key");
   expect(revision).not.toHaveProperty("idempotency_key");
 });
+
+describe("createDeployment S3 volume extraction", () => {
+  const s3Inline = {
+    type: "s3" as const,
+    bucket: "inline-bucket",
+    IAM: { REGION: "us-east-1", ACCESS_KEY_ID: "inline-ak", SECRET_ACCESS_KEY: "inline-sk" },
+  };
+  const s3TopLevel = {
+    type: "s3" as const,
+    bucket: "top-bucket",
+    IAM: { REGION: "eu-west-1", ACCESS_KEY_ID: "top-ak", SECRET_ACCESS_KEY: "top-sk" },
+  };
+
+  it("extracts S3 volumes off the revision while keeping local volumes and op.args.volumes", async () => {
+    const jobDef = {
+      version: "0.1",
+      ops: [
+        {
+          type: "container/run",
+          id: "trainer",
+          args: {
+            image: "img",
+            volumes: [
+              { name: "datasets", dest: "/data", readonly: true },
+              { name: "scratch", dest: "/tmp/scratch" },
+            ],
+          },
+        },
+      ],
+      volumes: {
+        datasets: s3Inline,
+        scratch: { type: "local" as const },
+      },
+    } as unknown as JobDefinition;
+
+    const { revision, volumes } = await create(
+      makeBody({
+        confidential: true,
+        volumes: { datasets: s3TopLevel, extra: s3Inline },
+        job_definition: jobDef,
+      })
+    );
+
+    expect(volumes).toEqual({ datasets: s3TopLevel, extra: s3Inline });
+    expect(revision.job_definition.volumes).toEqual({ scratch: { type: "local" } });
+    expect(revision.s3_volume_names).toEqual(["datasets"]);
+    expect(revision.job_definition.ops).toEqual(jobDef.ops);
+  });
+});

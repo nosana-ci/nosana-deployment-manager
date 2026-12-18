@@ -5,6 +5,7 @@ import type { RevisionCollection } from "./revision.js";
 import type { JobsCollection, JobResultsCollection } from "./job.js";
 import type { TasksCollection, DeploymentLocksCollection } from "./task.js";
 import type { FrpsEndpointStatusCollection } from "./frps.js";
+import type { DeploymentVolumesCollection, VolumesCollection } from "./volume.js";
 
 export type Collections = {
   deployments: DeploymentCollection;
@@ -16,4 +17,6 @@ export type Collections = {
   revisions: RevisionCollection;
   results: JobResultsCollection;
   frps_endpoint_status: FrpsEndpointStatusCollection;
+  volumes: VolumesCollection;
+  deployment_volumes: DeploymentVolumesCollection;
 };

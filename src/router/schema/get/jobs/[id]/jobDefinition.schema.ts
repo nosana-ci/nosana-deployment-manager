@@ -32,6 +32,16 @@ export const JobDefinitionHandlerSchema: FastifySchema = {
         },
       },
     },
+    403: {
+      description: "Forbidden. The job is no longer running.",
+      content: {
+        "application/json": {
+          schema: {
+            $ref: "Error",
+          },
+        },
+      },
+    },
     500: {
       description: "Internal Server Error.",
       content: {

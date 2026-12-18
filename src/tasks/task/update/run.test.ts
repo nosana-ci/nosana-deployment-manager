@@ -10,8 +10,15 @@ const revisionsFindOne = vi.fn();
 const jobsUpdateOne = vi.fn();
 const eventsInsertOne = vi.fn();
 const deploymentsUpdateOne = vi.fn();
+const deploymentVolumesFind = vi.fn();
+const volumesFind = vi.fn();
+const scheduleTask = vi.fn();
 const spawned: { data: unknown; worker: EventEmitter & { terminate: () => Promise<number> } }[] = [];
 let reply: UpdateWorkerMessage | null = null;
+
+vi.mock("../../scheduleTask.js", () => ({
+  scheduleTask: (...a: unknown[]) => scheduleTask(...a),
+}));
 
 vi.mock("../../../worker/Worker.js", () => ({
   VaultWorker: vi.fn(function (_file: string, { workerData }: { workerData: unknown }) {
@@ -31,6 +38,8 @@ vi.mock("../../../repositories/index.js", () => ({
       jobs: { updateOne: (...a: unknown[]) => jobsUpdateOne(...a) },
       events: { insertOne: (...a: unknown[]) => eventsInsertOne(...a) },
       deployments: { updateOne: (...a: unknown[]) => deploymentsUpdateOne(...a) },
+      deployment_volumes: { find: (...a: unknown[]) => deploymentVolumesFind(...a) },
+      volumes: { find: (...a: unknown[]) => volumesFind(...a) },
     }[name],
   }),
 }));
@@ -68,6 +77,9 @@ beforeEach(() => {
   jobsUpdateOne.mockReset().mockResolvedValue({});
   eventsInsertOne.mockReset().mockResolvedValue({});
   deploymentsUpdateOne.mockReset().mockReturnValue({ catch: () => undefined });
+  deploymentVolumesFind.mockReset().mockReturnValue({ sort: () => ({ toArray: async () => [] }) });
+  volumesFind.mockReset().mockReturnValue({ toArray: async () => [] });
+  scheduleTask.mockReset().mockResolvedValue(true);
 });
 
 describe("runUpdateTask", () => {
@@ -141,5 +153,58 @@ describe("runUpdateTask", () => {
     await expect(running).resolves.toEqual({ outcome: "ABORTED", successCount: 0 });
     expect(spawned[0].worker.terminate).toHaveBeenCalled();
     expect(jobsUpdateOne).not.toHaveBeenCalled();
+  });
+
+  it("merges decrypted deployment S3 volumes into the pushed definition and schedules SYNC_VOLUMES when needed", async () => {
+    const defWithOp = {
+      version: "0.1",
+      type: "container",
+      ops: [{ type: "container/run", id: "trainer", args: { image: "img" } }],
+    };
+    revisionsFindOne.mockResolvedValue({ job_definition: defWithOp });
+    deploymentVolumesFind.mockReturnValue({
+      sort: () => ({ toArray: async () => [{ deployment: "dep-1", name: "models", volume_id: "v1" }] }),
+    });
+    volumesFind.mockReturnValue({
+      toArray: async () => [
+        {
+          id: "v1",
+          provider: "byo",
+          type: "s3",
+          config: { bucket: "bkt/models", iam: { region: "us-east-1", access_key_id: "ak", secret_access_key: "sk" } },
+        },
+      ],
+    });
+
+    await runUpdateTask(db, makeTask(), signal());
+
+    expect(spawned[0].data).toMatchObject({
+      definition: {
+        ...defWithOp,
+        volumes: {
+          models: {
+            type: "s3",
+            bucket: "bkt/models",
+            IAM: { REGION: "us-east-1", ACCESS_KEY_ID: "ak", SECRET_ACCESS_KEY: "sk" },
+          },
+        },
+      },
+    });
+    expect(scheduleTask).toHaveBeenCalledWith(
+      db,
+      "SYNC_VOLUMES",
+      "dep-1",
+      "RUNNING",
+      expect.any(Date),
+      { job: "old-1", idempotent: true }
+    );
+    expect(scheduleTask).toHaveBeenCalledWith(
+      db,
+      "SYNC_VOLUMES",
+      "dep-1",
+      "RUNNING",
+      expect.any(Date),
+      { job: "old-2", idempotent: true }
+    );
   });
 });

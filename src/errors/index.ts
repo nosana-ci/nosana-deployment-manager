@@ -42,9 +42,17 @@ export const ErrorMessages = {
     FAILED_TO_DUPLICATE: "Failed to duplicate deployment.",
     FAILED_MARKET_UPDATE: "Failed to update deployment market.",
     FAILED_REQUIREMENTS_UPDATE: "Failed to update deployment requirements.",
+    VOLUMES_REQUIRE_CONFIDENTIAL: "Persistent S3 volumes require a confidential deployment.",
+    VOLUME_NOT_FOUND: "Volume not found on deployment.",
+    VOLUME_ALREADY_EXISTS: "A volume with this name is already attached to the deployment.",
+    VOLUME_IN_USE_BY_REVISION:
+      "Cannot detach volume while the active revision's operations still mount it; create a revision without that mount first.",
+    VOLUME_LIMIT_REACHED: "Maximum of 10 hot-mounted volumes per deployment reached.",
+    FAILED_TO_UPDATE_VOLUMES: "Failed to update deployment volumes.",
   },
   job: {
     NOT_FOUND: "Job not found.",
+    JOB_NOT_RUNNING: "Job is no longer running.",
     JOB_RESULTS_NOT_FOUND: "Job results not found",
     JOB_NOT_COMPLETED: "This job has not yet completed",
     JOB_ALREADY_COMPLETED: "Job has already been completed.",

@@ -7,7 +7,7 @@ import type {
 } from "./worker.js";
 
 /**
- * Runs a volume hot-mount/unmount/swap/sync fan-out in a `VaultWorker` (where
+ * Runs a volume mount/unmount/swap fan-out in a `VaultWorker` (where
  * the vault key is decrypted to sign per-job auth headers). Returns `null` when
  * aborted before completion, and rejects cleanly if the worker exits without
  * delivering a message.

@@ -65,12 +65,14 @@ export function isTaskWanted(
     case TaskType.LIST:
       return running && sameRun;
     case TaskType.EXTEND:
-    case TaskType.SYNC_VOLUMES:
       return running && jobActive;
     case TaskType.UPDATE:
       return running;
     case TaskType.STOP:
       return isStopWanted(task, deployment);
+    default:
+      // A task stored by an earlier version, of a type this one no longer runs, is dropped.
+      return false;
   }
 }
 
@@ -110,7 +112,7 @@ export async function checkTaskWanted(task: TaskDocument): Promise<boolean> {
   if (!deployment) return false;
 
   const jobActive =
-    (task.task === TaskType.EXTEND || task.task === TaskType.SYNC_VOLUMES) && task.job
+    task.task === TaskType.EXTEND && task.job
       ? (await getRepository("jobs").count({ job: task.job, state: { $in: [...ACTIVE_JOB_STATES] } })) > 0
       : true;
 

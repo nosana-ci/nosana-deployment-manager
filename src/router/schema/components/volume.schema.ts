@@ -1,4 +1,4 @@
-import { HOT_VOLUME_ABSOLUTE_TARGET_MAX_LENGTH } from "@nosana/kit";
+import { VOLUME_TARGET_MAX_LENGTH } from "@nosana/kit";
 import { Static, Type } from "@sinclair/typebox";
 
 import { VolumeProvider, VolumeType } from "../../../types/index.js";
@@ -51,15 +51,15 @@ export const DeploymentVolumesMapSchema = Type.Record(
 
 export type DeploymentVolumesMap = Static<typeof DeploymentVolumesMapSchema>;
 
-/** Per-op hot-mount target matching the node Job API `POST /volumes` `ops` entry. */
+/** Where one operation sees a deployment volume: an `op.args.volumes` entry in its jobs, and a node Job API `POST /volumes` `ops` entry. */
 export const VolumeOpTargetSchema = Type.Object({
   id: Type.String({ minLength: 1, description: "ID of a `container/run` operation in the active revision." }),
   target: Type.Optional(
     Type.String({
       minLength: 1,
-      maxLength: HOT_VOLUME_ABSOLUTE_TARGET_MAX_LENGTH,
+      maxLength: VOLUME_TARGET_MAX_LENGTH,
       description:
-        "Where the operation sees the volume (defaults to the volume name): a relative subpath under `/mnt/nosana/volumes`, or an absolute path elsewhere in the container (not `/`, and not on, over or under `/proc`, `/sys`, `/dev` or `/mnt/nosana/volumes`), mounted over whatever is there. See `hotVolumeTargetProblem` in `@nosana/kit`.",
+        "Absolute path in the operation's container where it sees the volume, mounted over whatever is there (defaults to `/mnt/nosana/volumes/<name>`): not `/`, not on, over or under `/proc`, `/sys` or `/dev`, and not on, over or under another volume of the operation. See `volumeTargetProblem` in `@nosana/kit`.",
     })
   ),
   readonly: Type.Optional(Type.Boolean({ description: "Mount read-only when true. Defaults to false." })),
@@ -86,7 +86,6 @@ export type DeploymentVolumeSummarySchemaType = Static<typeof DeploymentVolumeSu
 export const MountedVolumeOpViewSchema = Type.Object({
   id: Type.String(),
   target: Type.String(),
-  path: Type.String(),
   readonly: Type.Boolean(),
 });
 
@@ -97,7 +96,7 @@ export const MountedVolumeViewSchema = Type.Object({
   ops: Type.Array(MountedVolumeOpViewSchema),
 });
 
-/** Per running job outcome of a hot volume operation. */
+/** Per running job outcome of a volume operation. */
 export const JobVolumeResultSchema = Type.Object({
   job: Type.String(),
   node: Type.String(),
@@ -123,7 +122,7 @@ export const AttachDeploymentVolumeBodySchema = Type.Object({
     Type.Array(VolumeOpTargetSchema, {
       minItems: 1,
       description:
-        "Operations to hot-mount this volume into, and where each sees it. Omit to mount into every eligible `container/run` op in the active revision, under `/mnt/nosana/volumes/<name>`.",
+        "Operations to mount this volume into, and where each sees it. Omit to mount it into every `container/run` op at `/mnt/nosana/volumes/<name>`, unless the job definition mounts it itself.",
     })
   ),
 });
@@ -135,7 +134,7 @@ export const UpdateDeploymentVolumeBodySchema = Type.Object({
   ops: Type.Optional(
     Type.Array(VolumeOpTargetSchema, {
       minItems: 1,
-      description: "Updated per-op hot-mount targets. Omit to keep existing op targeting.",
+      description: "Operations to mount this volume into from now on, and where each sees it. Omit to keep the current ones.",
     })
   ),
 });

@@ -76,18 +76,9 @@ describe("isTaskWanted", () => {
     });
   });
 
-  describe("SYNC_VOLUMES", () => {
-    it.each(RUNNING)("is wanted while %s and its job is active", (status) => {
-      expect(isTaskWanted({ task: TaskType.SYNC_VOLUMES }, deployment(status), true)).toBe(true);
-    });
-
-    it.each(RUNNING)("is not wanted while %s once its job has settled", (status) => {
-      expect(isTaskWanted({ task: TaskType.SYNC_VOLUMES }, deployment(status), false)).toBe(false);
-    });
-
-    it.each(NOT_RUNNING)("is not wanted while %s", (status) => {
-      expect(isTaskWanted({ task: TaskType.SYNC_VOLUMES }, deployment(status), true)).toBe(false);
-    });
+  it("drops a task of a type this version no longer runs", () => {
+    const retired = { task: "SYNC_VOLUMES" } as unknown as Parameters<typeof isTaskWanted>[0];
+    expect(isTaskWanted(retired, deployment(DeploymentStatus.RUNNING), true)).toBe(false);
   });
 
   describe("STOP", () => {
@@ -175,12 +166,11 @@ describe("checkTaskWanted", () => {
     await expect(checkTaskWanted({ ...base, task: TaskType.STOP })).resolves.toBe(false);
   });
 
-  it("looks up an EXTEND or SYNC_VOLUMES task's job", async () => {
+  it("looks up an EXTEND task's job", async () => {
     findOne.mockResolvedValue(deployment(DeploymentStatus.RUNNING));
     count.mockResolvedValue(0);
 
     await expect(checkTaskWanted({ ...base, task: TaskType.EXTEND, job: "job-1" })).resolves.toBe(false);
-    await expect(checkTaskWanted({ ...base, task: TaskType.SYNC_VOLUMES, job: "job-1" })).resolves.toBe(false);
     expect(count).toHaveBeenCalledWith({ job: "job-1", state: { $in: ["QUEUED", "RUNNING"] } });
   });
 });

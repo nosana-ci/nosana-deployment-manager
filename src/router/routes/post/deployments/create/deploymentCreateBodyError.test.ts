@@ -75,7 +75,7 @@ describe("deploymentCreateBodyError", () => {
     ).toBeNull();
   });
 
-  it("rejects creating a deployment with more than 10 hot-mounted S3 volumes", () => {
+  it("rejects creating a deployment with more than 10 S3 volumes", () => {
     const s3 = {
       type: "s3",
       bucket: "my-bucket",

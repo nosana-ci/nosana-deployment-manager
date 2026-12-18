@@ -1,13 +1,12 @@
 import net from "node:net";
 
-import { hotVolumeTargetProblem, type JobDefinition, type S3VolumeAuth } from "@nosana/kit";
+import { volumeTargetProblem, type JobDefinition, type S3VolumeAuth } from "@nosana/kit";
 
 import type { VolumeOpTarget } from "../types/index.js";
 
 /** Matches the node's `MAX_VOLUME_NAME_LENGTH` and `VOLUME_NAME_PATTERN`. */
 export const MAX_VOLUME_NAME_LENGTH = 63;
 export const VOLUME_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
-export const CONTAINER_VOLUMES_ROOT = "/mnt/nosana/volumes";
 
 const BLOCKED_HOSTNAMES = new Set([
   "localhost",
@@ -39,15 +38,6 @@ export function isValidVolumeName(value: unknown): value is string {
     value.length > 0 &&
     value.length <= MAX_VOLUME_NAME_LENGTH &&
     VOLUME_NAME_PATTERN.test(value)
-  );
-}
-
-/** Returns true when an op's explicit volume `dest` occupies or nests under `/mnt/nosana/volumes`. */
-export function isStagingPathConflict(dest: string): boolean {
-  const normalized = dest.replace(/\/+$/, "");
-  return (
-    normalized === CONTAINER_VOLUMES_ROOT ||
-    normalized.startsWith(`${CONTAINER_VOLUMES_ROOT}/`)
   );
 }
 
@@ -90,11 +80,15 @@ export function validateJobDefinitionVolumes(
   return null;
 }
 
-/** Validates an explicit `ops` hot-mount target array against the active revision. */
+/**
+ * Validates the `ops` a deployment volume is mounted in: each names a distinct
+ * `container/run` operation of `containerOpIds` (when known) and a target the
+ * kit's `volumeTargetProblem` accepts, defaulting to `defaultTarget`.
+ */
 export function validateVolumeOpTargets(
   ops: readonly VolumeOpTarget[],
   defaultTarget: string,
-  opContext?: { validOpIds: ReadonlySet<string>; stagingSkippedOpIds: ReadonlySet<string> }
+  containerOpIds?: ReadonlySet<string>
 ): string | null {
   if (ops.length === 0) {
     return "ops must contain at least one operation when specified.";
@@ -102,7 +96,7 @@ export function validateVolumeOpTargets(
 
   const seen = new Set<string>();
   for (const entry of ops) {
-    const error = validateSingleOpTarget(entry, defaultTarget, seen, opContext);
+    const error = validateSingleOpTarget(entry, defaultTarget, seen, containerOpIds);
     if (error) return error;
   }
   return null;
@@ -112,7 +106,7 @@ function validateSingleOpTarget(
   entry: VolumeOpTarget,
   defaultTarget: string,
   seen: Set<string>,
-  opContext?: { validOpIds: ReadonlySet<string>; stagingSkippedOpIds: ReadonlySet<string> }
+  containerOpIds?: ReadonlySet<string>
 ): string | null {
   if (typeof entry.id !== "string" || entry.id.trim().length === 0) {
     return "Each op entry must specify a non-empty string id.";
@@ -122,15 +116,12 @@ function validateSingleOpTarget(
   }
   seen.add(entry.id);
 
-  if (opContext?.stagingSkippedOpIds.has(entry.id)) {
-    return `Operation "${entry.id}" explicitly mounts "${CONTAINER_VOLUMES_ROOT}" and cannot receive dynamic volumes.`;
-  }
-  if (opContext && !opContext.validOpIds.has(entry.id)) {
+  if (containerOpIds && !containerOpIds.has(entry.id)) {
     return `Unknown container/run operation "${entry.id}" in active revision.`;
   }
 
   const target = entry.target ?? defaultTarget;
-  const problem = hotVolumeTargetProblem(target);
+  const problem = volumeTargetProblem(target);
   return problem ? `Invalid target "${String(target)}" for operation "${entry.id}": ${problem}` : null;
 }
 

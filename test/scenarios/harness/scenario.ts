@@ -13,7 +13,6 @@ import { abandonInflightExhausted, rescheduleInflight } from "../../../src/tasks
 import { runExtendTask } from "../../../src/tasks/task/extend/run.js";
 import { runListTask } from "../../../src/tasks/task/list/run.js";
 import { runStopTask } from "../../../src/tasks/task/stop/run.js";
-import { runSyncVolumesTask } from "../../../src/tasks/task/syncVolumes/run.js";
 import { runUpdateTask } from "../../../src/tasks/task/update/run.js";
 import {
   ACTIVE_JOB_STATES,
@@ -56,7 +55,6 @@ const RUNNERS = {
   [TaskType.EXTEND]: runExtendTask,
   [TaskType.UPDATE]: runUpdateTask,
   [TaskType.STOP]: runStopTask,
-  [TaskType.SYNC_VOLUMES]: runSyncVolumesTask,
 };
 
 /**

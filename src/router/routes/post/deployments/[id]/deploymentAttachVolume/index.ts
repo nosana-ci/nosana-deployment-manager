@@ -5,14 +5,12 @@ import { ErrorMessages } from "../../../../../../errors/index.js";
 import { withTransaction } from "../../../../../../repositories/index.js";
 import {
   attachDeploymentVolume,
-  countHotVolumes,
+  deploymentVolumeMountsProblem,
   findDeploymentVaultKey,
   listDeploymentVolumeBindings,
   loadActiveRevisionDefinition,
-  MAX_HOT_VOLUMES_PER_DEPLOYMENT,
   pushMountOrSwapToRunningJobs,
   recordVolumeEvent,
-  resolveHotMountOps,
   toDeploymentVolumeSummary,
   validateOpsAgainstDefinition,
   validateS3Volume,
@@ -36,21 +34,23 @@ function validateAttachInput(
   return validateS3Volume(name, volume);
 }
 
-async function exceedsHotVolumeLimit(
+/** Why the active revision's jobs cannot mount the incoming volume beside the deployment's others. */
+async function attachVolumeMountsProblem(
   db: VolumeCollections,
   deploymentId: string,
   incoming: { name: string; ops?: AttachDeploymentVolumeBody["ops"] },
   definition: JobDefinition | undefined
-): Promise<boolean> {
-  if (resolveHotMountOps(incoming.name, incoming.ops, definition).length === 0) return false;
+): Promise<string | null> {
+  if (!definition) return null;
   const bindings = await listDeploymentVolumeBindings(db, deploymentId);
-  return countHotVolumes(bindings, definition) >= MAX_HOT_VOLUMES_PER_DEPLOYMENT;
+  return deploymentVolumeMountsProblem(definition, [incoming, ...bindings]);
 }
 
 /**
- * Attach a persistent S3 volume to a confidential deployment and hot-mount it
- * on every currently running job, at each op's target. Stored in its own
- * collections (never on a revision), and automatically synced onto future jobs.
+ * Attach a persistent S3 volume to a confidential deployment and mount it into
+ * every currently running job, at each op's target. Stored in its own
+ * collections (never on a revision); jobs that start later have it in the job
+ * definition they are served.
  */
 export const deploymentAttachVolumeHandler: RouteHandler<{
   Body: AttachDeploymentVolumeBody;
@@ -78,8 +78,9 @@ export const deploymentAttachVolumeHandler: RouteHandler<{
       return;
     }
 
-    if (await exceedsHotVolumeLimit(db, deployment.id, { name, ops }, definition)) {
-      res.status(400).send({ error: ErrorMessages.deployments.VOLUME_LIMIT_REACHED });
+    const mountsProblem = await attachVolumeMountsProblem(db, deployment.id, { name, ops }, definition);
+    if (mountsProblem) {
+      res.status(400).send({ error: mountsProblem });
       return;
     }
 

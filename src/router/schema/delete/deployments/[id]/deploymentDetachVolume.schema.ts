@@ -7,7 +7,7 @@ import {
 
 export const DeploymentDetachVolumeSchema: FastifySchema = {
   description:
-    "Detach a persistent volume from a deployment and flush/unmount it on every currently running job.",
+    "Detach a persistent volume from a deployment and flush/unmount it on every currently running job. Jobs that start later no longer have it in their job definition.",
   tags: ["Deployments", "mcp"],
   headers: { $ref: "Headers" },
   params: {

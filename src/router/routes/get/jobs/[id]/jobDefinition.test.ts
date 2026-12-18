@@ -8,11 +8,6 @@ import { skipSwaggerValidation } from "../../../../validators/index.js";
 import { decorateReplyLocals } from "../../../../testing/decorateReplyLocals.js";
 import { DeploymentStatus, JobState } from "../../../../../types/index.js";
 
-const scheduleTask = vi.fn();
-vi.mock("../../../../../tasks/scheduleTask.js", () => ({
-  scheduleTask: (...a: unknown[]) => scheduleTask(...a),
-}));
-
 import { jobDefinitionHandler } from "./jobDefinition.js";
 
 const JOB = "4".repeat(44);
@@ -95,7 +90,6 @@ describe("jobDefinitionHandler", () => {
   let db: Db;
 
   beforeEach(() => {
-    scheduleTask.mockReset().mockResolvedValue(true);
     db = dbWith(1, 2);
   });
 
@@ -130,7 +124,7 @@ describe("jobDefinitionHandler", () => {
     expect(db.jobs.updateOne).not.toHaveBeenCalled();
   });
 
-  it("merges decrypted deployment S3 volumes into the served job definition", async () => {
+  it("serves the deployment's volumes declared and mounted in the job definition", async () => {
     db = dbWith(2, 2, {
       bindings: [{ deployment: DEPLOYMENT, name: "datasets", volume_id: "vol-1" }],
       volumes: [
@@ -159,14 +153,9 @@ describe("jobDefinitionHandler", () => {
         IAM: { REGION: "auto", ACCESS_KEY_ID: "key-1", SECRET_ACCESS_KEY: "secret-1" },
       },
     });
-    expect(scheduleTask).toHaveBeenCalledWith(
-      undefined,
-      "SYNC_VOLUMES",
-      DEPLOYMENT,
-      DeploymentStatus.RUNNING,
-      expect.any(Date),
-      { job: JOB, idempotent: true }
-    );
+    expect(response.json().ops[0].args.volumes).toEqual([
+      { name: "datasets", dest: "/mnt/nosana/volumes/datasets", readonly: false },
+    ]);
   });
 
   it.each([JobState.COMPLETED, JobState.STOPPED])(

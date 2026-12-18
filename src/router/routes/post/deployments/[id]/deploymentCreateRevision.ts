@@ -5,11 +5,10 @@ import type { ClientSession } from "mongodb";
 import { ErrorMessages } from "../../../../../errors/index.js";
 import { withTransaction } from "../../../../../repositories/index.js";
 import {
-  countHotVolumes,
+  deploymentVolumeMountsProblem,
   extractS3Volumes,
   hasS3Volumes,
   listDeploymentVolumeBindings,
-  MAX_HOT_VOLUMES_PER_DEPLOYMENT,
   upsertDeploymentVolumes,
 } from "../../../../../volumes/index.js";
 
@@ -99,17 +98,18 @@ async function persistRevisionAtomically(
   };
 }
 
-function exceedsRevisionHotVolumeLimit(
+/** Why the deployment's volumes, with those `definition` declares, do not fit a job running it. */
+function revisionVolumeMountsProblem(
   existing: ReadonlyArray<{ name: string; ops?: Array<{ id: string; target?: string; readonly?: boolean }> }>,
   incomingNames: readonly string[],
   definition: JobDefinition
-): boolean {
+): string | null {
   const byName = new Map(existing.map((entry) => [entry.name, entry.ops]));
   for (const name of incomingNames) {
     if (!byName.has(name)) byName.set(name, undefined);
   }
   const merged = [...byName.entries()].map(([name, ops]) => ({ name, ops }));
-  return countHotVolumes(merged, definition) > MAX_HOT_VOLUMES_PER_DEPLOYMENT;
+  return deploymentVolumeMountsProblem(definition, merged);
 }
 
 export const deploymentCreateRevisionHandler: RouteHandler<{
@@ -131,8 +131,9 @@ export const deploymentCreateRevisionHandler: RouteHandler<{
   try {
     const existingBindings = await listDeploymentVolumeBindings(db, deployment.id);
     const { volumes: incomingS3 } = extractS3Volumes(jobDefinition);
-    if (exceedsRevisionHotVolumeLimit(existingBindings, Object.keys(incomingS3), jobDefinition)) {
-      res.status(400).send({ error: ErrorMessages.deployments.VOLUME_LIMIT_REACHED });
+    const volumesProblem = revisionVolumeMountsProblem(existingBindings, Object.keys(incomingS3), jobDefinition);
+    if (volumesProblem) {
+      res.status(400).send({ error: volumesProblem });
       return;
     }
 

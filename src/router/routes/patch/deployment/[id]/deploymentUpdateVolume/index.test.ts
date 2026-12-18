@@ -132,7 +132,7 @@ describe("PATCH /deployments/:deployment/volumes/:name", () => {
       payload,
     });
 
-  it("updates credentials/bucket and hot-swaps on running jobs", async () => {
+  it("updates credentials/bucket and remounts it in running jobs", async () => {
     const jobA = "A".repeat(44);
     db.jobs.find.mockReturnValue({ toArray: async () => [{ job: jobA, node: NODE, revision: 1 }] });
 
@@ -157,7 +157,7 @@ describe("PATCH /deployments/:deployment/volumes/:name", () => {
             payload: {
               name: "datasets",
               volume: newVolume,
-              ops: [{ id: "trainer", target: "datasets", readonly: false }],
+              ops: [{ id: "trainer", target: "/mnt/nosana/volumes/datasets", readonly: false }],
             },
           },
         ],

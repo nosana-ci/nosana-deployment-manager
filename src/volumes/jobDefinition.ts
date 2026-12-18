@@ -1,4 +1,21 @@
-import type { JobDefinition, S3VolumeDefinition, VolumeDefinition, VolumeDefinitions } from "@nosana/kit";
+import type {
+  ContainerRun,
+  JobDefinition,
+  S3VolumeDefinition,
+  Volume,
+  VolumeDefinition,
+  VolumeDefinitions,
+} from "@nosana/kit";
+
+import type { VolumeOpTarget } from "../types/index.js";
+import { resolveVolumeOps } from "./resolveOps.js";
+
+/** A volume attached to a deployment, as its jobs receive it. */
+export type DeploymentVolumeEntry = {
+  name: string;
+  volume: S3VolumeDefinition;
+  ops?: readonly VolumeOpTarget[];
+};
 
 /** Type guard for persistent S3 volume declarations in `JobDefinition.volumes`. */
 export function isS3VolumeDefinition(value: unknown): value is S3VolumeDefinition {
@@ -51,25 +68,46 @@ export function stripS3Volumes(jobDefinition: JobDefinition): JobDefinition {
 }
 
 /**
- * Merges decrypted deployment-level S3 volumes back into a revision's
- * `job_definition.volumes` (preserving any `type: "local"` declarations).
- * Returns the original object untouched when there are no S3 volumes.
+ * The job definition a deployment's job runs: `jobDefinition` with each
+ * deployment volume declared in `volumes` (beside any `type: "local"` ones) and
+ * mounted through `op.args.volumes` in every operation `resolveVolumeOps` gives
+ * it, so the job's containers have their volumes from the moment they start.
+ * Returns `jobDefinition` itself when the deployment has no volumes.
  */
-export function injectS3Volumes(
+export function injectDeploymentVolumes(
   jobDefinition: JobDefinition,
-  volumes: Readonly<Record<string, S3VolumeDefinition>>
+  entries: readonly DeploymentVolumeEntry[]
 ): JobDefinition {
-  if (Object.keys(volumes).length === 0) return jobDefinition;
+  if (entries.length === 0) return jobDefinition;
 
-  const merged: Record<string, VolumeDefinition> = {
-    ...(jobDefinition.volumes ?? {}),
-    ...volumes,
-  };
+  const declared: Record<string, VolumeDefinition> = { ...(jobDefinition.volumes ?? {}) };
+  for (const { name, volume } of entries) declared[name] = volume;
 
+  const mountsByOp = resolveDeploymentMountsByOp(jobDefinition, entries);
   return {
     ...jobDefinition,
-    volumes: merged as VolumeDefinitions,
+    volumes: declared as VolumeDefinitions,
+    ops: jobDefinition.ops.map((op) => {
+      const mounts = mountsByOp.get(op.id);
+      if (op.type !== "container/run" || !mounts) return op;
+      const args = op.args as ContainerRun;
+      return { ...op, args: { ...args, volumes: [...(args.volumes ?? []), ...mounts] } };
+    }),
   };
+}
+
+/** The `op.args.volumes` entries the deployment's volumes add to each operation of `jobDefinition`. */
+export function resolveDeploymentMountsByOp(
+  jobDefinition: JobDefinition,
+  entries: ReadonlyArray<Pick<DeploymentVolumeEntry, "name" | "ops">>
+): Map<string, Volume[]> {
+  const mountsByOp = new Map<string, Volume[]>();
+  for (const { name, ops } of entries) {
+    for (const { id, target, readonly } of resolveVolumeOps(name, ops, jobDefinition)) {
+      mountsByOp.set(id, [...(mountsByOp.get(id) ?? []), { name, dest: target, readonly }]);
+    }
+  }
+  return mountsByOp;
 }
 
 /** Returns true when `jobDefinition.volumes` contains at least one S3 volume. */

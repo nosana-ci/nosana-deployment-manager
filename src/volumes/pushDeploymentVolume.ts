@@ -1,10 +1,10 @@
-import type { JobDefinition, S3VolumeDefinition } from "@nosana/kit";
+import { defaultVolumeTarget, type JobDefinition, type S3VolumeDefinition } from "@nosana/kit";
 
 import { JobState, type Collections, type VolumeOpTarget } from "../types/index.js";
 import type { JobVolumeResultReply } from "../router/schema/components/volume.schema.js";
 import { workerErrorFormatter } from "../worker/Worker.js";
 import { pushVolumesToJobs } from "./pushToJobs.js";
-import { collectEligibleOpIds, resolveHotMountOps } from "./resolveOps.js";
+import { collectContainerOpIds, resolveVolumeOps } from "./resolveOps.js";
 import { validateVolumeOpTargets } from "./validate.js";
 import type { JobTargetWithPayload, JobVolumeResult, VolumesWorkerData } from "./worker.js";
 
@@ -54,12 +54,12 @@ export function validateOpsAgainstDefinition(
   definition: JobDefinition | undefined
 ): string | null {
   if (ops === undefined) return null;
-  const context = definition ? collectEligibleOpIds(definition) : undefined;
-  return validateVolumeOpTargets(ops, volumeName, context);
+  const containerOpIds = definition ? collectContainerOpIds(definition) : undefined;
+  return validateVolumeOpTargets(ops, defaultVolumeTarget(volumeName), containerOpIds);
 }
 
 /**
- * Resolves hot-mount op targets per running job against each job's own revision
+ * Resolves the volume's op targets per running job against each job's own revision
  * and pushes `mount` or `swap` through the volume worker. Never throws after DB
  * persistence: a worker failure is surfaced as per-job `failed` outcomes.
  */
@@ -88,7 +88,7 @@ export async function pushMountOrSwapToRunningJobs(params: {
   const targets: JobTargetWithPayload[] = [];
   for (const { job, node, revision } of running) {
     const def = (revision !== undefined ? definitionsByRevision.get(revision) : undefined) ?? params.activeDefinition;
-    const resolvedOps = resolveHotMountOps(params.name, params.ops, def);
+    const resolvedOps = resolveVolumeOps(params.name, params.ops, def);
     if (resolvedOps.length === 0) continue;
     targets.push({ job, node, payload: { name: params.name, volume: params.volume, ops: resolvedOps } });
   }
@@ -146,7 +146,7 @@ export async function recordVolumeEvent(
   });
 }
 
-/** Projects worker results into public API replies (omits internal `retryable` flag). */
+/** Projects worker results into public API replies. */
 export function toPublicJobVolumeResults(results: readonly JobVolumeResult[]): JobVolumeResultReply[] {
   return results.map(({ job, node, status, mounted, flushed, flushError, error }) => ({
     job,

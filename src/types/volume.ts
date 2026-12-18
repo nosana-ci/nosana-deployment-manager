@@ -48,7 +48,7 @@ export type VolumeDocument = {
 
 export type VolumesCollection = Collection<VolumeDocument>;
 
-/** Per-op hot-mount target matching the node's `POST /volumes` `ops` entry. */
+/** Where one operation sees a deployment volume; the target defaults to `/mnt/nosana/volumes/<name>`. */
 export type VolumeOpTarget = {
   id: string;
   target?: string;

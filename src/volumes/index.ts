@@ -7,6 +7,7 @@ export * from "./lifecycleStore.js";
 export * from "./jobApiClient.js";
 export * from "./pushToJobs.js";
 export * from "./pushDeploymentVolume.js";
+export * from "./deploymentVolumeMountsProblem.js";
 export type {
   JobTargetWithPayload,
   VolumesWorkerData,
